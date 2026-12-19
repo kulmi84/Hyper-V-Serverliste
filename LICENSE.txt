@@ -1,0 +1,45 @@
+Hyper-V Serverliste – proprietäre Freeware-Lizenz
+Version 1.0.0
+
+Rechteinhaber: Marcin Kulmaczewski (GitHub: kulmi84).
+Alle Rechte an den eigenen geschützten Bestandteilen von Hyper-V Serverliste
+bleiben vorbehalten, soweit diese Lizenz oder zwingendes Recht keine Erlaubnis
+einräumt.
+
+1. Die unveränderte offizielle Anwendung Hyper-V Serverliste (einschließlich
+   des enthaltenen PowerShell-Tools) darf kostenlos installiert und genutzt
+   werden.
+
+2. An den geschützten eigenen Bestandteilen werden keine allgemeinen Rechte
+   zur Bearbeitung, Einbindung in andere Produkte oder Veröffentlichung
+   bearbeiteter Versionen eingeräumt. Änderungen, Forks, Weiterentwicklung und
+   Verwendung des geschützten Codes für eigene Projekte bedürfen der vorherigen
+   ausdrücklichen Zustimmung des Rechteinhabers, soweit nicht zwingendes Recht
+   etwas anderes erlaubt.
+
+3. Das Ändern der vorgesehenen Benutzereinstellungen, Serverlisten,
+   Anzeigenamen, MAC-Adressen und Konfiguration ist ausdrücklich erlaubt und
+   keine zustimmungspflichtige Programmbearbeitung.
+
+4. .NET Framework, Windows, PowerShell, Hyper-V und weitere Bestandteile von
+   Microsoft sind nicht Eigentum des Rechteinhabers. Für sie gelten
+   ausschließlich die jeweiligen Lizenzbedingungen von Microsoft; dort
+   eingeräumte Rechte werden durch diese Lizenz nicht eingeschränkt.
+
+5. Zwingende gesetzliche Rechte bleiben unberührt. Ein pauschales,
+   ausnahmsloses Änderungs- oder Reverse-Engineering-Verbot ist nicht
+   vorgesehen. Rechte aus den Bedingungen einer verwendeten Hosting-Plattform
+   bleiben ebenfalls unberührt; darüber hinaus erteilt diese Lizenz keine
+   allgemeinen Bearbeitungs- oder Weiterverwendungsrechte.
+
+6. Die Weitergabe oder das eigene Bereitstellen von Installationspaketen von
+   Hyper-V Serverliste, auch unverändert und kostenlos, bedarf der vorherigen
+   ausdrücklichen Zustimmung des Rechteinhabers, soweit nicht zwingendes Recht
+   etwas anderes erlaubt. Links zum offiziellen Download dürfen ohne
+   Zustimmung geteilt werden.
+
+7. Die kostenlose Bereitstellung enthält keine Zusage eines Wartungs-, Update-
+   oder Supportanspruchs. Zwingende gesetzliche Rechte, insbesondere Haftungs-
+   und Gewährleistungsansprüche, bleiben unberührt.
+
+Anfragen zur Zustimmung: https://github.com/kulmi84

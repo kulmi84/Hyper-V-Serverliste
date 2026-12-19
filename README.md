@@ -248,3 +248,13 @@ Ist der Server Mitglied der Domäne, zeigt das Fenster das an. Die Einrichtung i
 
 <sub>Alle Abbildungen sind nachgebaute Darstellungen der Programmfenster. Das echte Fenster sieht je
 nach Windows-Version und Skalierung leicht anders aus.</sub>
+
+---
+
+## Lizenz und Datenschutz
+
+Proprietäre Freeware: Die unveränderte Anwendung darf kostenlos genutzt werden, Bearbeitung und Weitergabe von
+Installationspaketen nur mit Zustimmung – Einzelheiten in [LICENSE.txt](LICENSE.txt). Rechteinhaber:
+Marcin Kulmaczewski.
+
+Datenschutz: [Datenschutzhinweise](docs/PRIVACY.md) · [Privacy notice (English)](docs/PRIVACY.en.md)
