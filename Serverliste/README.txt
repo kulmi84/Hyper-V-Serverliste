@@ -1,4 +1,4 @@
-﻿HYPER-V SERVERLISTE 2.13
+﻿HYPER-V SERVERLISTE 2.14
 =======================
 
 Mit "Hyper-V Serverliste" verwaltest du die Serverliste des Hyper-V-Managers
@@ -94,6 +94,9 @@ Einstellungen:
      ausgeblendete VMs, Design und Ansicht in eine Datei (*.hvsl).
      "Wiederherstellen ..." liest sie auf einem anderen PC ein (Liste ersetzen
      oder hinzufügen); übernommen wird erst mit "Speichern".
+   - Sprache: Automatisch (nach der Windows-Anzeigesprache: Deutsch bei deutschem
+     Windows, sonst Englisch), Deutsch oder English. Nach dem Umstellen startet
+     das Programm neu.
    - "Server ohne Domäne einrichten": startet das PowerShell-Tool (TrustedHosts,
      WinRM, gespiegeltes Konto) für Server außerhalb der Domäne.
    - Protokoll öffnen, GitHub (kulmi84/Hyper-V-Serverliste) mit Versionsnummer.

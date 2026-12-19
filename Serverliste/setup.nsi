@@ -10,8 +10,8 @@ Unicode true
 
 !define APPNAME   "Hyper-V Serverliste"
 !define APPEXE    "Hyper-V Serverliste.exe"
-!define VERSION   "2.13.0.0"
-!define VERSHORT  "2.13"   ; steht im Dateinamen des Setups
+!define VERSION   "2.14.0.0"
+!define VERSHORT  "2.14"   ; steht im Dateinamen des Setups
 !define PUBLISHER "kulmi84"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\HyperVServerliste"
 !define RUNKEY    "Software\Microsoft\Windows\CurrentVersion\Run"
@@ -112,6 +112,7 @@ Section "${APPNAME} (Programm)" SecMain
   SetOutPath "$INSTDIR"
   File "${APPEXE}"
   File "README.txt"
+  File "README-en.txt"
   File "app.ico"
   WriteUninstaller "$INSTDIR\Deinstallieren.exe"
 
@@ -125,6 +126,7 @@ Section "${APPNAME} (Programm)" SecMain
   CreateShortCut "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" "$INSTDIR\${APPEXE}" "" "$INSTDIR\${APPEXE}" 0 \
     SW_SHOWNORMAL "" "Serverliste des Hyper-V-Managers pflegen"
   CreateShortCut "$SMPROGRAMS\${APPNAME}\Anleitung.lnk" "$INSTDIR\README.txt"
+  CreateShortCut "$SMPROGRAMS\${APPNAME}\Manual (English).lnk" "$INSTDIR\README-en.txt"
   CreateShortCut "$SMPROGRAMS\${APPNAME}\Protokoll.lnk" "$INSTDIR\${APPEXE}" "/log" "$INSTDIR\${APPEXE}" 0
 
   ; Bei jeder Anmeldung: Serverliste abgleichen und im Hintergrund beobachten (erreichbare Server)
@@ -154,12 +156,14 @@ Section "Uninstall"
   SetShellVarContext all
   Delete "$INSTDIR\${APPEXE}"
   Delete "$INSTDIR\README.txt"
+  Delete "$INSTDIR\README-en.txt"
   Delete "$INSTDIR\app.ico"
   Delete "$INSTDIR\Deinstallieren.exe"
   RMDir  "$INSTDIR"
 
   Delete "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
   Delete "$SMPROGRAMS\${APPNAME}\Anleitung.lnk"
+  Delete "$SMPROGRAMS\${APPNAME}\Manual (English).lnk"
   Delete "$SMPROGRAMS\${APPNAME}\Hyper-V-Manager (Serverliste).lnk"
   Delete "$SMPROGRAMS\${APPNAME}\Protokoll.lnk"
   RMDir  "$SMPROGRAMS\${APPNAME}"

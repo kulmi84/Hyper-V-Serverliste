@@ -5,7 +5,8 @@ und zeigt alle Server und VMs mit Status auf einen Blick.
 
 *English: Keeps Hyper-V hosts permanently in the Hyper-V Manager server list (even hosts that are offline at
 startup), shows all hosts and VMs with state, CPU, memory and uptime, Wake-on-LAN, start/stop/connect VMs.
-Windows 10/11, WinForms, German UI.*
+Windows 10/11. The app is available in English and German (detected automatically from the Windows display
+language, switchable in the settings). English manual: [`Serverliste/README-en.txt`](Serverliste/README-en.txt).*
 
 Das Repository enthält zwei Programme:
 
@@ -18,7 +19,7 @@ Das Repository enthält zwei Programme:
 
 ## Serverliste
 
-Aktuelle Version: **2.13**
+Aktuelle Version: **2.14** · Deutsch und Englisch / German and English
 
 <p align="center">
   <img src="docs/10-serverliste-dunkel.png" alt="Serverliste, dunkles Design" width="340">
@@ -87,6 +88,7 @@ Ist ein Server beim Start aus, wirft er ihn beim Schließen aus der Liste. Er ko
 
 - Server hinzufügen, entfernen, sortieren, Anzeigenamen und MAC-Adressen pflegen.
 - Einzelne **VMs ausblenden**, **breite Ansicht** mit allen Spalten.
+- **Sprache**: Automatisch (nach der Windows-Anzeigesprache), Deutsch oder English.
 - **Einstellungen sichern/wiederherstellen** (Datei `*.hvsl` mit Serverliste, MAC-Adressen,
   Anzeigenamen, ausgeblendeten VMs, Design), z. B. für einen anderen PC.
 - **Server ohne Domäne einrichten**: startet das [PowerShell-Tool](#powershell-tool-server-ohne-domäne)
@@ -122,6 +124,7 @@ Passwort erfüllt, die Richtlinie auf dem Server kurz lockern (`net accounts /mi
 | `Serverliste/HyperVServerliste.cs` | Quellcode (C#, WinForms) |
 | `Serverliste/setup.nsi` | Bauskript für das Setup (NSIS) |
 | `Serverliste/README.txt` | Ausführliche Anleitung (auch im Startmenü) |
+| `Serverliste/README-en.txt` | English manual |
 
 Schalter: `/start` (abgleichen und Hyper-V-Manager öffnen), `/repair` (abgleichen und im Hintergrund
 beobachten, wird bei der Anmeldung gestartet), `/log` (Protokoll öffnen).

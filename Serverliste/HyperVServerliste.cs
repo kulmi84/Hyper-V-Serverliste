@@ -27,8 +27,8 @@ using System.Xml;
 [assembly: AssemblyTitle("Hyper-V Serverliste")]
 [assembly: AssemblyProduct("Hyper-V Serverliste")]
 [assembly: AssemblyDescription("Serverliste des Hyper-V-Managers pflegen und schreibschützen")]
-[assembly: AssemblyVersion("2.13.0.0")]
-[assembly: AssemblyFileVersion("2.13.0.0")]
+[assembly: AssemblyVersion("2.14.0.0")]
+[assembly: AssemblyFileVersion("2.14.0.0")]
 
 namespace HyperVServerliste
 {
@@ -41,6 +41,7 @@ namespace HyperVServerliste
         static void Main(string[] args)
         {
             string mode = args.Length > 0 ? args[0].Trim().TrimStart('/', '-').ToLowerInvariant() : "";
+            try { Lang.Init(); } catch { }
 
             // Store-Version (MSIX): Die Startaufgabe startet "HyperVServerlisteRepair.exe" ohne Schalter
             if (mode == "")
@@ -63,7 +64,7 @@ namespace HyperVServerliste
             {
                 try
                 {
-                    if (!File.Exists(Repair.LogPath)) Repair.Log("Protokoll angelegt");
+                    if (!File.Exists(Repair.LogPath)) Repair.Log(Lang.T("Protokoll angelegt", "Log created"));
                     Process.Start("notepad.exe", "\"" + Repair.LogPath + "\"");
                 }
                 catch { }
@@ -196,16 +197,16 @@ namespace HyperVServerliste
                 {
                     current = new List<string>();
                     unreadable = true;
-                    Log(reason + ": Liste des Hyper-V-Managers nicht lesbar (" + ex.Message + ")");
+                    Log(reason + Lang.T(": Liste des Hyper-V-Managers nicht lesbar (", ": Hyper-V Manager list not readable (") + ex.Message + ")");
                 }
 
                 List<string> master = ReadMaster();
                 if (master == null)
                 {
-                    if (current.Count == 0) { Log(reason + ": keine Hauptliste und keine Server, nichts zu tun"); return null; }
+                    if (current.Count == 0) { Log(reason + Lang.T(": keine Hauptliste und keine Server, nichts zu tun", ": no master list and no servers, nothing to do")); return null; }
                     WriteMaster(current);
                     master = current;
-                    Log(reason + ": Hauptliste aus der aktuellen Liste angelegt: " + string.Join(", ", master.ToArray()));
+                    Log(reason + Lang.T(": Hauptliste aus der aktuellen Liste angelegt: ", ": master list created from current list: ") + string.Join(", ", master.ToArray()));
                 }
                 else if (adopt)
                 {
@@ -219,14 +220,14 @@ namespace HyperVServerliste
                             online = new HashSet<string>(online, StringComparer.OrdinalIgnoreCase);
                             online.UnionWith(Probe(added));
                         }
-                        Log(reason + ": aus dem Hyper-V-Manager übernommen: " + string.Join(", ", added.ToArray()));
+                        Log(reason + Lang.T(": aus dem Hyper-V-Manager übernommen: ", ": taken over from Hyper-V Manager: ") + string.Join(", ", added.ToArray()));
                     }
                 }
 
                 if (online == null) online = Probe(master);
                 List<string> desired = master.Where(m => online.Contains(m)).ToList();
                 List<string> offline = master.Where(m => !online.Contains(m)).ToList();
-                string offText = offline.Count > 0 ? "; aus: " + string.Join(", ", offline.ToArray()) : "";
+                string offText = offline.Count > 0 ? Lang.T("; aus: ", "; off: ") + string.Join(", ", offline.ToArray()) : "";
 
                 bool readOnly = false;
                 try { readOnly = Config.IsReadOnly; } catch { }
@@ -236,7 +237,7 @@ namespace HyperVServerliste
 
                 if (ManagerRunning())
                 {
-                    Log(reason + ": Hyper-V-Manager ist offen, Liste wird später angepasst");
+                    Log(reason + Lang.T(": Hyper-V-Manager ist offen, Liste wird später angepasst", ": Hyper-V Manager is open, list will be updated later"));
                     return null;
                 }
 
@@ -247,8 +248,8 @@ namespace HyperVServerliste
                     File.Delete(Config.FilePath);
                 }
                 Config.WriteServers(desired, false);
-                Log(reason + ": Hyper-V-Manager-Liste = " + (desired.Count == 0 ? "(leer)" : string.Join(", ", desired.ToArray())) + offText +
-                    (readOnly ? "; Schreibschutz entfernt" : ""));
+                Log(reason + Lang.T(": Hyper-V-Manager-Liste = ", ": Hyper-V Manager list = ") + (desired.Count == 0 ? Lang.T("(leer)", "(empty)") : string.Join(", ", desired.ToArray())) + offText +
+                    (readOnly ? Lang.T("; Schreibschutz entfernt", "; read-only removed") : ""));
                 return desired;
             }
         }
@@ -261,7 +262,7 @@ namespace HyperVServerliste
             using (Mutex m = new Mutex(true, "Local\\HyperVServerliste.Watch", out first))
             {
                 if (!first) return;
-                string reason = "Anmeldung";
+                string reason = Lang.T("Anmeldung", "Sign-in");
                 while (true)
                 {
                     try
@@ -271,10 +272,10 @@ namespace HyperVServerliste
                         {
                             List<string> master = ReadMaster() ?? Config.ReadServers();
                             Run(reason, Probe(master));
-                            reason = "Hintergrund";
+                            reason = Lang.T("Hintergrund", "Background");
                         }
                     }
-                    catch (Exception ex) { Log("Fehler: " + ex.Message); }
+                    catch (Exception ex) { Log(Lang.T("Fehler: ", "Error: ") + ex.Message); }
                     Thread.Sleep(20000);
                 }
             }
@@ -292,7 +293,7 @@ namespace HyperVServerliste
                 string target = Path.Combine(Repair.Dir, "HyperV-Tool.ps1");
                 using (Stream src = Assembly.GetExecutingAssembly().GetManifestResourceStream("HyperV-Tool.ps1"))
                 {
-                    if (src == null) return "Das Tool fehlt in dieser Programmdatei.";
+                    if (src == null) return Lang.T("Das Tool fehlt in dieser Programmdatei.", "The tool is missing from this program file.");
                     Directory.CreateDirectory(Repair.Dir);
                     using (MemoryStream ms = new MemoryStream())
                     {
@@ -307,7 +308,7 @@ namespace HyperVServerliste
                 psi.UseShellExecute = false;
                 psi.CreateNoWindow = true;
                 Process.Start(psi);
-                Repair.Log("PowerShell-Tool gestartet");
+                Repair.Log(Lang.T("PowerShell-Tool gestartet", "PowerShell tool started"));
                 return null;
             }
             catch (Exception ex) { return ex.Message; }
@@ -346,11 +347,11 @@ namespace HyperVServerliste
         // (parallel, höchstens 1,5 Sekunden) protokolliert, welche Server erreichbar waren.
         public static void StartManager()
         {
-            try { Repair.Run("Start"); } catch (Exception ex) { Repair.Log("Fehler: " + ex.Message); }
+            try { Repair.Run("Start"); } catch (Exception ex) { Repair.Log(Lang.T("Fehler: ", "Error: ") + ex.Message); }
             try { Process.Start("virtmgmt.msc"); }
             catch (Exception ex)
             {
-                MessageBox.Show("Hyper-V-Manager konnte nicht gestartet werden:\r\n" + ex.Message,
+                MessageBox.Show(Lang.T("Hyper-V-Manager konnte nicht gestartet werden:\r\n", "Hyper-V Manager could not be started:\r\n") + ex.Message,
                     "Hyper-V Serverliste", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
@@ -447,6 +448,37 @@ namespace HyperVServerliste
     // ======================================================================
     // Design im Stil von Windows 11 (dunkel als Standard, hell umschaltbar)
     // ======================================================================
+    // Sprache: Deutsch oder Englisch. "Auto" = Windows-Anzeigesprache (Deutsch bei de-*, sonst Englisch).
+    // Einstellung "Sprache" in Einstellungen.txt: Auto | Deutsch | English
+    public static class Lang
+    {
+        public static bool En;
+        public static string Setting { get { return Theme.Get("Sprache", "Auto"); } }
+
+        public static void Init()
+        {
+            string s = Setting;
+            if (s.Equals("Deutsch", StringComparison.OrdinalIgnoreCase)) En = false;
+            else if (s.Equals("English", StringComparison.OrdinalIgnoreCase)) En = true;
+            else En = !System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("de", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static string T(string de, string en) { return En ? en : de; }
+
+        public static System.Globalization.CultureInfo Culture
+        {
+            get { return System.Globalization.CultureInfo.GetCultureInfo(En ? "en-US" : "de-DE"); }
+        }
+
+        // Anzeige der Einstellung in der gerade aktiven Sprache
+        public static string Label(string setting)
+        {
+            if (setting.Equals("Deutsch", StringComparison.OrdinalIgnoreCase)) return "Deutsch";
+            if (setting.Equals("English", StringComparison.OrdinalIgnoreCase)) return "English";
+            return T("Automatisch", "Automatic");
+        }
+    }
+
     public class Theme
     {
         public bool Dark;
@@ -809,7 +841,7 @@ namespace HyperVServerliste
             {
                 if (!Running || MemoryMb <= 0) return "";
                 if (MemoryMb < 1024) return MemoryMb + " MB";
-                return (MemoryMb / 1024.0).ToString("0.0", System.Globalization.CultureInfo.GetCultureInfo("de-DE")) + " GB";
+                return (MemoryMb / 1024.0).ToString("0.0", Lang.Culture) + " GB";
             }
         }
         public string UptimeText
@@ -832,17 +864,17 @@ namespace HyperVServerliste
             {
                 switch (State)
                 {
-                    case 2: return "Läuft";
-                    case 3: return "Aus";
-                    case 6: case 32769: return "Gespeichert";
-                    case 9: case 32768: return "Angehalten";
-                    case 4: case 32774: return "Wird beendet";
-                    case 10: return "Startet neu";
-                    case 32770: return "Startet";
-                    case 32773: return "Speichert";
-                    case 32776: return "Hält an";
-                    case 32777: return "Wird fortgesetzt";
-                    default: return "Status " + State;
+                    case 2: return Lang.T("Läuft", "Running");
+                    case 3: return Lang.T("Aus", "Off");
+                    case 6: case 32769: return Lang.T("Gespeichert", "Saved");
+                    case 9: case 32768: return Lang.T("Angehalten", "Paused");
+                    case 4: case 32774: return Lang.T("Wird beendet", "Stopping");
+                    case 10: return Lang.T("Startet neu", "Restarting");
+                    case 32770: return Lang.T("Startet", "Starting");
+                    case 32773: return Lang.T("Speichert", "Saving");
+                    case 32776: return Lang.T("Hält an", "Pausing");
+                    case 32777: return Lang.T("Wird fortgesetzt", "Resuming");
+                    default: return Lang.T("Status ", "State ") + State;
                 }
             }
         }
@@ -882,7 +914,7 @@ namespace HyperVServerliste
             proc.ErrorDataReceived += (s, e) => { if (!string.IsNullOrEmpty(e.Data) && lastError == null) lastError = e.Data.Trim(); };
             proc.Exited += delegate
             {
-                if (!stopping && OnError != null) OnError(Server, lastError ?? "Abfrage beendet");
+                if (!stopping && OnError != null) OnError(Server, lastError ?? Lang.T("Abfrage beendet", "Query stopped"));
             };
             proc.Start();
             proc.BeginOutputReadLine();
@@ -931,7 +963,7 @@ namespace HyperVServerliste
         static string Target(string server)
         {
             if (IsLocal(server)) return "";
-            if (!SafeName.IsMatch(server)) throw new ArgumentException("Ungültiger Servername: " + server);
+            if (!SafeName.IsMatch(server)) throw new ArgumentException(Lang.T("Ungültiger Servername: ", "Invalid server name: ") + server);
             return " -ComputerName '" + server + "'";
         }
 
@@ -960,7 +992,7 @@ namespace HyperVServerliste
                     if (!p.WaitForExit(timeoutMs))
                     {
                         try { p.Kill(); } catch { }
-                        error = "Zeitüberschreitung";
+                        error = Lang.T("Zeitüberschreitung", "Timeout");
                         return null;
                     }
                     p.WaitForExit();
@@ -968,7 +1000,7 @@ namespace HyperVServerliste
                     {
                         string msg = (e.Result ?? "").Trim();
                         int nl = msg.IndexOfAny(new[] { '\r', '\n' });
-                        error = msg.Length == 0 ? "Fehler " + p.ExitCode : (nl > 0 ? msg.Substring(0, nl) : msg);
+                        error = msg.Length == 0 ? Lang.T("Fehler ", "Error ") + p.ExitCode : (nl > 0 ? msg.Substring(0, nl) : msg);
                         return null;
                     }
                     error = null;
@@ -1037,7 +1069,7 @@ namespace HyperVServerliste
         public static string MonitorScript(string server, int intervalMs)
         {
             bool local = IsLocal(server);
-            if (!local && !SafeName.IsMatch(server)) throw new ArgumentException("Ungültiger Servername: " + server);
+            if (!local && !SafeName.IsMatch(server)) throw new ArgumentException(Lang.T("Ungültiger Servername: ", "Invalid server name: ") + server);
             string name = local ? "localhost" : server;
             string proto = local ? "Dcom" : "Wsman";
             string line = "$_.Name+'|'+$_.EnabledState+'|'+$_.ProcessorLoad+'|'+$_.MemoryUsage+'|'+$_.UpTime+'|'+$_.ElementName";
@@ -1067,16 +1099,16 @@ namespace HyperVServerliste
 
         static string CheckResult(string output, string error)
         {
-            if (output == null) return error ?? "Unbekannter Fehler";
+            if (output == null) return error ?? Lang.T("Unbekannter Fehler", "Unknown error");
             string rv = output.Trim();
             if (rv == "0" || rv == "4096" || rv.Length == 0) return null;   // 4096 = Auftrag gestartet
-            return "Hyper-V meldet Fehlercode " + rv;
+            return Lang.T("Hyper-V meldet Fehlercode ", "Hyper-V reported error code ") + rv;
         }
 
         // null = OK, sonst Fehlermeldung
         public static string Start(string server, string id)
         {
-            if (!SafeId.IsMatch(id)) return "Ungültige VM-Kennung";
+            if (!SafeId.IsMatch(id)) return Lang.T("Ungültige VM-Kennung", "Invalid VM ID");
             string script =
                 "$vm=Get-CimInstance" + Target(server) + " -Namespace root/virtualization/v2 -ClassName Msvm_ComputerSystem -Filter \"Name='" + id + "'\";" +
                 "$r=Invoke-CimMethod -InputObject $vm -MethodName RequestStateChange -Arguments @{RequestedState=[uint16]2};" +
@@ -1087,10 +1119,10 @@ namespace HyperVServerliste
 
         public static string Shutdown(string server, string id, bool reboot)
         {
-            if (!SafeId.IsMatch(id)) return "Ungültige VM-Kennung";
+            if (!SafeId.IsMatch(id)) return Lang.T("Ungültige VM-Kennung", "Invalid VM ID");
             string script =
                 "$sc=Get-CimInstance" + Target(server) + " -Namespace root/virtualization/v2 -ClassName Msvm_ShutdownComponent -Filter \"SystemName='" + id + "'\";" +
-                "if(-not $sc){throw 'Der Dienst zum Herunterfahren läuft in der VM nicht (Integrationsdienste). Bitte im Hyper-V-Manager erledigen.'};" +
+                "if(-not $sc){throw '" + Lang.T("Der Dienst zum Herunterfahren läuft in der VM nicht (Integrationsdienste). Bitte im Hyper-V-Manager erledigen.", "The shutdown service is not running in the VM (integration services). Please use Hyper-V Manager.") + "'};" +
                 "$r=Invoke-CimMethod -InputObject $sc -MethodName " + (reboot ? "InitiateReboot" : "InitiateShutdown") +
                 " -Arguments @{Force=$true;Reason='Hyper-V Serverliste'};" +
                 "[Console]::Out.WriteLine($r.ReturnValue)";
@@ -1101,8 +1133,8 @@ namespace HyperVServerliste
         // Ganzen Server herunterfahren oder neu starten (über WinRM, null = OK)
         public static string PowerServer(string server, bool reboot)
         {
-            if (IsLocal(server)) return "Das ist dieser PC.";
-            if (!System.Text.RegularExpressions.Regex.IsMatch(server, @"^[A-Za-z0-9._-]+$")) return "Ungültiger Servername";
+            if (IsLocal(server)) return Lang.T("Das ist dieser PC.", "This is this PC.");
+            if (!System.Text.RegularExpressions.Regex.IsMatch(server, @"^[A-Za-z0-9._-]+$")) return Lang.T("Ungültiger Servername", "Invalid server name");
             string flags = reboot ? "6" : "12";   // 6 = Neustart erzwungen, 12 = Ausschalten erzwungen
             string script =
                 "$ok=$false;" +
@@ -1134,7 +1166,7 @@ namespace HyperVServerliste
             try
             {
                 string exe = Path.Combine(Environment.SystemDirectory, "vmconnect.exe");
-                if (!File.Exists(exe)) return "vmconnect.exe wurde nicht gefunden (Hyper-V-Verwaltungstools installiert?).";
+                if (!File.Exists(exe)) return Lang.T("vmconnect.exe wurde nicht gefunden (Hyper-V-Verwaltungstools installiert?).", "vmconnect.exe was not found (are the Hyper-V management tools installed?).");
                 Process.Start(exe, "\"" + (IsLocal(server) ? "localhost" : server) + "\" -G " + id);
                 return null;
             }
@@ -1255,7 +1287,7 @@ namespace HyperVServerliste
         public static string MacLines(string list)
         {
             List<string> all = Wol.Split(list);
-            return all.Count + " Netzwerkkarten:\r\n" + string.Join("\r\n", all.ToArray());
+            return all.Count + Lang.T(" Netzwerkkarten:\r\n", " network adapters:\r\n") + string.Join("\r\n", all.ToArray());
         }
 
         public static void Scrollbar(Control c)
@@ -1416,7 +1448,7 @@ namespace HyperVServerliste
         public static string Validate(string input)
         {
             foreach (string p in input.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries))
-                if (Normalize(p) == null) return "\"" + p + "\" ist keine gültige MAC-Adresse (12 Hex-Zeichen).";
+                if (Normalize(p) == null) return "\"" + p + Lang.T("\" ist keine gültige MAC-Adresse (12 Hex-Zeichen).", "\" is not a valid MAC address (12 hex digits).");
             return null;
         }
 
@@ -1432,7 +1464,7 @@ namespace HyperVServerliste
         public static string Send(string macList)
         {
             List<string> all = Split(macList);
-            if (all.Count == 0) return "Keine gültige MAC-Adresse";
+            if (all.Count == 0) return Lang.T("Keine gültige MAC-Adresse", "No valid MAC address");
             string err = null;
             int ok = 0;
             foreach (string m in all) { string e = SendOne(m); if (e == null) ok++; else err = e; }
@@ -1443,7 +1475,7 @@ namespace HyperVServerliste
         static string SendOne(string mac)
         {
             string m = Normalize(mac);
-            if (m == null) return "Ungültige MAC-Adresse";
+            if (m == null) return Lang.T("Ungültige MAC-Adresse", "Invalid MAC address");
             byte[] macBytes = m.Split('-').Select(x => Convert.ToByte(x, 16)).ToArray();
             byte[] packet = new byte[6 + 16 * 6];
             for (int i = 0; i < 6; i++) packet[i] = 0xFF;
@@ -1481,7 +1513,7 @@ namespace HyperVServerliste
                             catch (Exception ex) { lastError = ex.Message; }
                         }
             }
-            return sent > 0 ? null : (lastError ?? "Weckruf konnte nicht gesendet werden");
+            return sent > 0 ? null : (lastError ?? Lang.T("Weckruf konnte nicht gesendet werden", "Wake-up packet could not be sent"));
         }
     }
 
@@ -1582,7 +1614,7 @@ namespace HyperVServerliste
     {
         public FluentInput Input = new FluentInput();
         FluentButton ok = new FluentButton("OK", null, FluentButton.Kinds.Accent);
-        FluentButton cancel = new FluentButton("Abbrechen", null, FluentButton.Kinds.Standard);
+        FluentButton cancel = new FluentButton(Lang.T("Abbrechen", "Cancel"), null, FluentButton.Kinds.Standard);
         Func<string, string> validate;
 
         public InputForm(string title, string prompt, string value, string cue, Func<string, string> validate)
@@ -1642,13 +1674,13 @@ namespace HyperVServerliste
         FluentCard card = new FluentCard();
         FluentList list = new FluentList();
         FluentButton ok = new FluentButton("OK", null, FluentButton.Kinds.Accent);
-        FluentButton cancel = new FluentButton("Abbrechen", null, FluentButton.Kinds.Standard);
+        FluentButton cancel = new FluentButton(Lang.T("Abbrechen", "Cancel"), null, FluentButton.Kinds.Standard);
         public Dictionary<string, string> Hidden;
 
         public VmPickerForm(List<string> servers, Dictionary<string, List<VmInfo>> known, Dictionary<string, string> hidden)
         {
             Hidden = new Dictionary<string, string>(hidden, StringComparer.OrdinalIgnoreCase);
-            Text = "VMs ausblenden";
+            Text = Lang.T("VMs ausblenden", "Hide VMs");
             Font = Theme.UiFont;
             AutoScaleMode = AutoScaleMode.None;
             ShowInTaskbar = false;
@@ -1661,7 +1693,7 @@ namespace HyperVServerliste
             ForeColor = t.Text;
 
             Label l = new Label();
-            l.Text = "Häkchen = wird angezeigt. Ohne Häkchen ist die VM in der Liste ausgeblendet.";
+            l.Text = Lang.T("Häkchen = wird angezeigt. Ohne Häkchen ist die VM in der Liste ausgeblendet.", "Checked = shown. Unchecked VMs are hidden in the list.");
             l.Dock = DockStyle.Top;
             l.Height = Theme.S(40);
             l.Padding = new Padding(Theme.S(14), Theme.S(10), Theme.S(14), 0);
@@ -1727,7 +1759,7 @@ namespace HyperVServerliste
             }
             if (list.Items.Count == 0)
             {
-                Item none = new Item(); none.Server = ""; none.HiddenName = "Noch keine VMs bekannt (Server müssen dafür einmal online gewesen sein).";
+                Item none = new Item(); none.Server = ""; none.HiddenName = Lang.T("Noch keine VMs bekannt (Server müssen dafür einmal online gewesen sein).", "No VMs known yet (servers must have been online once).");
                 list.Items.Add(none);
             }
             AcceptButton = ok;
@@ -1780,7 +1812,7 @@ namespace HyperVServerliste
                         new PointF(box.X + b * 0.42f, box.Y + b * 0.70f),
                         new PointF(box.X + b * 0.78f, box.Y + b * 0.32f) });
             g.SmoothingMode = SmoothingMode.None;
-            Ui.Text(g, it.Vm.Name + (it.HiddenName != null ? "  (zurzeit nicht abrufbar)" : ""), Theme.ListFont ?? Font,
+            Ui.Text(g, it.Vm.Name + (it.HiddenName != null ? Lang.T("  (zurzeit nicht abrufbar)", "  (currently not available)") : ""), Theme.ListFont ?? Font,
                 new Rectangle((int)box.Right + Theme.S(10), r.Y, r.Right - (int)box.Right - Theme.S(14), r.Height),
                 visible ? t.Text : t.Muted, bgc, false);
         }
@@ -2040,8 +2072,8 @@ namespace HyperVServerliste
         FluentList list = new FluentList();
         FluentButton btnRefresh = new FluentButton("", "\uE72C", FluentButton.Kinds.Subtle);
         FluentButton btnTheme = new FluentButton("", null, FluentButton.Kinds.Subtle);
-        FluentButton btnSettings = new FluentButton("Einstellungen", "\uE713", FluentButton.Kinds.Subtle);
-        FluentButton btnManager = new FluentButton("Hyper-V-Manager", "\uE8A7", FluentButton.Kinds.Standard);
+        FluentButton btnSettings = new FluentButton(Lang.T("Einstellungen", "Settings"), "\uE713", FluentButton.Kinds.Subtle);
+        FluentButton btnManager = new FluentButton(Lang.T("Hyper-V-Manager", "Hyper-V Manager"), "\uE8A7", FluentButton.Kinds.Standard);
         ToolTip tips = new ToolTip();
 
         System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
@@ -2103,9 +2135,9 @@ namespace HyperVServerliste
                 int h = Height;
                 Ui.Text(g, "Name", f, new Rectangle(Indent, 0, xs - Indent, h), t.Muted, t.Card, false);
                 Ui.Text(g, "Status", f, new Rectangle(xs + Theme.S(4), 0, ColStatus - Theme.S(4), h), t.Muted, t.Card, false);
-                Ui.Text(g, Wide ? "CPU-Auslastung" : "CPU", f, new Rectangle(xc, 0, ColCpu - Theme.S(4), h), t.Muted, t.Card, true);
-                Ui.Text(g, Wide ? "Arbeitsspeicher" : "RAM", f, new Rectangle(xm, 0, ColMem - Theme.S(4), h), t.Muted, t.Card, true);
-                if (Wide) Ui.Text(g, "Betriebszeit", f, new Rectangle(xu, 0, ColUp, h), t.Muted, t.Card, true);
+                Ui.Text(g, Wide ? Lang.T("CPU-Auslastung", "CPU usage") : "CPU", f, new Rectangle(xc, 0, ColCpu - Theme.S(4), h), t.Muted, t.Card, true);
+                Ui.Text(g, Wide ? Lang.T("Arbeitsspeicher", "Memory") : "RAM", f, new Rectangle(xm, 0, ColMem - Theme.S(4), h), t.Muted, t.Card, true);
+                if (Wide) Ui.Text(g, Lang.T("Betriebszeit", "Uptime"), f, new Rectangle(xu, 0, ColUp, h), t.Muted, t.Card, true);
                 using (Pen p = new Pen(t.CardBorder)) g.DrawLine(p, Theme.S(4), h - 1, Width - Theme.S(4), h - 1);
             }
         }
@@ -2150,7 +2182,7 @@ namespace HyperVServerliste
             titles.WrapContents = false;
             titles.Margin = new Padding(0);
             titles.Anchor = AnchorStyles.Left;
-            lblTitle.Text = "Serverliste";
+            lblTitle.Text = Lang.T("Serverliste", "Server list");
             lblTitle.Font = Theme.HeadFont;
             lblTitle.AutoSize = true;
             lblTitle.Margin = new Padding(0);
@@ -2170,7 +2202,7 @@ namespace HyperVServerliste
             tools.Margin = new Padding(0);
             tools.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             // nur Symbole (ohne Symbolschrift: kurzer Text)
-            if (Theme.IconFont == null) { btnRefresh.Text = "Aktualisieren"; btnSettings.Text = "Einstellungen"; }
+            if (Theme.IconFont == null) { btnRefresh.Text = Lang.T("Aktualisieren", "Refresh"); btnSettings.Text = Lang.T("Einstellungen", "Settings"); }
             else btnSettings.Text = "";
             foreach (FluentButton b in new[] { btnRefresh, btnTheme, btnSettings })
             {
@@ -2179,8 +2211,8 @@ namespace HyperVServerliste
                 b.Margin = new Padding(Theme.S(2), 0, 0, 0);
                 tools.Controls.Add(b);
             }
-            tips.SetToolTip(btnRefresh, "Aktualisieren (F5)");
-            tips.SetToolTip(btnSettings, "Einstellungen");
+            tips.SetToolTip(btnRefresh, Lang.T("Aktualisieren (F5)", "Refresh (F5)"));
+            tips.SetToolTip(btnSettings, Lang.T("Einstellungen", "Settings"));
             btnRefresh.Click += delegate { CheckNow(); };
             btnTheme.Click += delegate { ToggleTheme(); };
             btnSettings.Click += delegate { OpenSettings(); };
@@ -2261,8 +2293,8 @@ namespace HyperVServerliste
             lblTitle.ForeColor = t.Text;
             lblSub.ForeColor = t.Muted;
             btnTheme.Glyph = t.Dark ? "\uE706" : "\uE708";
-            btnTheme.Text = Theme.IconFont == null ? (t.Dark ? "Hell" : "Dunkel") : "";
-            tips.SetToolTip(btnTheme, t.Dark ? "Helles Design" : "Dunkles Design");
+            btnTheme.Text = Theme.IconFont == null ? (t.Dark ? Lang.T("Hell", "Light") : Lang.T("Dunkel", "Dark")) : "";
+            tips.SetToolTip(btnTheme, t.Dark ? Lang.T("Helles Design", "Light theme") : Lang.T("Dunkles Design", "Dark theme"));
             UpdateStatus();
             Ui.Caption(this);
             Invalidate(true);
@@ -2287,7 +2319,7 @@ namespace HyperVServerliste
             catch (Exception ex)
             {
                 servers = new List<string>();
-                MessageBox.Show(this, "Die Serverliste konnte nicht gelesen werden:\r\n\r\n" + ex.Message,
+                MessageBox.Show(this, Lang.T("Die Serverliste konnte nicht gelesen werden:\r\n\r\n", "The server list could not be read:\r\n\r\n") + ex.Message,
                     Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             foreach (string s in servers) if (!states.ContainsKey(s)) states[s] = new ServerState();
@@ -2308,7 +2340,7 @@ namespace HyperVServerliste
             ThreadPool.QueueUserWorkItem(delegate
             {
                 bool done = false;
-                try { done = Repair.Run("Programm", on) != null; } catch (Exception ex) { Repair.Log("Fehler: " + ex.Message); }
+                try { done = Repair.Run(Lang.T("Programm", "App"), on) != null; } catch (Exception ex) { Repair.Log(Lang.T("Fehler: ", "Error: ") + ex.Message); }
                 List<string> master = null;
                 try { master = Repair.ReadMaster(); } catch { }
                 try
@@ -2351,7 +2383,7 @@ namespace HyperVServerliste
                 if (st.Vms != null)
                 {
                     List<VmInfo> vis = VisibleVms(server, st.Vms);
-                    if (vis.Count == 0) rows.Add(Note(server, st.Vms.Count == 0 ? "Keine virtuellen Maschinen" : "Alle VMs ausgeblendet"));
+                    if (vis.Count == 0) rows.Add(Note(server, st.Vms.Count == 0 ? Lang.T("Keine virtuellen Maschinen", "No virtual machines") : Lang.T("Alle VMs ausgeblendet", "All VMs hidden")));
                     foreach (VmInfo vm in vis)
                     {
                         Row r = new Row();
@@ -2360,8 +2392,8 @@ namespace HyperVServerliste
                         rows.Add(r);
                     }
                 }
-                else if (st.Error != null) rows.Add(Note(server, "VMs nicht abrufbar: " + st.Error));
-                else rows.Add(Note(server, "VMs werden geladen ..."));
+                else if (st.Error != null) rows.Add(Note(server, Lang.T("VMs nicht abrufbar: ", "VMs not available: ") + st.Error));
+                else rows.Add(Note(server, Lang.T("VMs werden geladen ...", "Loading VMs ...")));
             }
             return rows;
         }
@@ -2430,7 +2462,7 @@ namespace HyperVServerliste
                 if (vis != null) { vms += vis.Count; running += vis.Count(x => x.Running); }
             }
             string ro = "";
-            lblStatus.Text = on + " von " + servers.Count + " online  ·  " + vms + " VMs, " + running + (running == 1 ? " läuft" : " laufen") + ro +
+            lblStatus.Text = on + Lang.T(" von ", " of ") + servers.Count + Lang.T(" online  ·  ", " online  ·  ") + vms + " VMs, " + running + (running == 1 ? Lang.T(" läuft", " running") : Lang.T(" laufen", " running")) + ro +
                 (lastCheck == DateTime.MinValue ? "" : "  ·  " + lastCheck.ToString("HH:mm"));
             lblStatus.ForeColor = ro.Length > 0 ? Theme.Current.Offline : Theme.Current.Muted;
         }
@@ -2631,13 +2663,13 @@ namespace HyperVServerliste
                     {
                         List<VmInfo> vis = VisibleVms(row.Server, st.Vms);
                         int run = vis.Count(x => x.Running);
-                        info += (info.Length > 0 ? "  ·  " : "") + vis.Count + (vis.Count == 1 ? " VM" : " VMs") + (run > 0 ? ", " + run + (run == 1 ? " läuft" : " laufen") : "");
+                        info += (info.Length > 0 ? "  ·  " : "") + vis.Count + (vis.Count == 1 ? " VM" : " VMs") + (run > 0 ? ", " + run + (run == 1 ? Lang.T(" läuft", " running") : Lang.T(" laufen", " running")) : "");
                     }
                     int ix = r.X + Indent + nameW + Theme.S(8);
                     if (ix < xs - Theme.S(20)) Ui.Text(g, info, small, new Rectangle(ix, y, xs - ix - Theme.S(4), h), t.Muted, bgc, false);
                 }
                 string state; Color sc;
-                if (!st.Checked) { state = "Prüfe ..."; sc = t.Pending; }
+                if (!st.Checked) { state = Lang.T("Prüfe ...", "Checking ..."); sc = t.Pending; }
                 else if (st.Online) { state = "Online"; sc = t.Online; }
                 else { state = "Offline"; sc = t.Offline; }
                 int d = Theme.S(6);
@@ -2661,7 +2693,7 @@ namespace HyperVServerliste
             if (!Wide && up.Length > 0)
             {
                 Ui.Text(g, vm.Name, f, new Rectangle(nx, y + Theme.S(1), xs - nx, h / 2), t.Text, bgc, false);
-                Ui.Text(g, "läuft seit " + up, small, new Rectangle(nx, y + h / 2, xs - nx, h / 2 - Theme.S(1)), t.Muted, bgc, false);
+                Ui.Text(g, Lang.T("läuft seit ", "running for ") + up, small, new Rectangle(nx, y + h / 2, xs - nx, h / 2 - Theme.S(1)), t.Muted, bgc, false);
             }
             else Ui.Text(g, vm.Name, f, new Rectangle(nx, y, xs - nx, h), t.Text, bgc, false);
             Color stc = vm.Running ? t.Online : (vm.State == 3 ? t.Muted : vm.CanStart ? t.Warning : t.Accent);
@@ -2797,35 +2829,35 @@ namespace HyperVServerliste
             string mac;
             bool hasMac = macs.TryGetValue(row.Server, out mac);
             bool local = Hv.IsLocal(row.Server);
-            string state = !st.Checked ? "wird geprüft" : st.Online ? "Online" : "Offline";
+            string state = !st.Checked ? Lang.T("wird geprüft", "checking") : st.Online ? "Online" : "Offline";
             ContextMenuStrip m = Ui.Menu();
             string shownName = Aliases.Show(aliases, row.Server);
             m.Items.Add(Ui.MenuNote(shownName + (shownName != row.Server ? " (" + row.Server + ")" : "") + "  ·  " + state, true));
 
             if (local)
             {
-                m.Items.Add(Item("Aufwecken", "\uE7E8", t, false, null));
-                m.Items.Add(Ui.MenuNote("Nicht möglich – das ist dieser PC", false));
+                m.Items.Add(Item(Lang.T("Aufwecken", "Wake up"), "\uE7E8", t, false, null));
+                m.Items.Add(Ui.MenuNote(Lang.T("Nicht möglich – das ist dieser PC", "Not possible – this is this PC"), false));
             }
             else
             {
                 string mac0 = mac;
-                m.Items.Add(Item("Aufwecken", "\uE7E8", t, hasMac && !st.Online, delegate { Wake(row.Server, mac0); }));
-                ToolStripMenuItem note = Ui.MenuNote(!hasMac ? "MAC-Adresse noch unbekannt"
-                                       : st.Online ? "Läuft bereits  ·  MAC " + Wol.Short(mac)
-                                       : Wol.Split(mac).Count > 1 ? "Weckruf an " + Wol.Split(mac).Count + " Netzwerkkarten"
+                m.Items.Add(Item(Lang.T("Aufwecken", "Wake up"), "\uE7E8", t, hasMac && !st.Online, delegate { Wake(row.Server, mac0); }));
+                ToolStripMenuItem note = Ui.MenuNote(!hasMac ? Lang.T("MAC-Adresse noch unbekannt", "MAC address not known yet")
+                                       : st.Online ? Lang.T("Läuft bereits  ·  MAC ", "Already running  ·  MAC ") + Wol.Short(mac)
+                                       : Wol.Split(mac).Count > 1 ? Lang.T("Weckruf an ", "Wake-up to ") + Wol.Split(mac).Count + Lang.T(" Netzwerkkarten", " network adapters")
                                        : "MAC " + mac, false);
                 m.Items.Add(note);
                 if (hasMac && Wol.Split(mac).Count > 1) Ui.HoverTip(m, note, Ui.MacLines(mac), list);
                 m.Items.Add(new ToolStripSeparator());
-                m.Items.Add(Item("Neu starten", "\uE777", t, st.Online, delegate { ServerPower(row.Server, true); }));
-                m.Items.Add(Item("Herunterfahren", "\uE7E8", t, st.Online, delegate { ServerPower(row.Server, false); }));
+                m.Items.Add(Item(Lang.T("Neu starten", "Restart"), "\uE777", t, st.Online, delegate { ServerPower(row.Server, true); }));
+                m.Items.Add(Item(Lang.T("Herunterfahren", "Shut down"), "\uE7E8", t, st.Online, delegate { ServerPower(row.Server, false); }));
                 m.Items.Add(new ToolStripSeparator());
-                m.Items.Add(Item(hasMac ? "MAC-Adresse ändern …" : "MAC-Adresse eintragen …", "\uE839", t, true,
+                m.Items.Add(Item(hasMac ? Lang.T("MAC-Adresse ändern …", "Change MAC address …") : Lang.T("MAC-Adresse eintragen …", "Enter MAC address …"), "\uE839", t, true,
                     delegate { EditMac(row.Server); }));
             }
             if (local) m.Items.Add(new ToolStripSeparator());
-            m.Items.Add(Item("Anzeigename ändern …", "\uE8AC", t, true, delegate { EditAlias(row.Server); }));
+            m.Items.Add(Item(Lang.T("Anzeigename ändern …", "Change display name …"), "\uE8AC", t, true, delegate { EditAlias(row.Server); }));
             m.Show(list, at);
         }
 
@@ -2833,14 +2865,14 @@ namespace HyperVServerliste
         {
             string cur;
             aliases.TryGetValue(server, out cur);
-            using (InputForm f = new InputForm("Anzeigename", "Anzeigename für " + server + " (nur zur Anzeige in dieser Liste).\r\nLeer lassen, um wieder \"" + server + "\" anzuzeigen.",
-                       cur, "z. B. Büro-PC", v => null))
+            using (InputForm f = new InputForm(Lang.T("Anzeigename", "Display name"), Lang.T("Anzeigename für ", "Display name for ") + server + Lang.T(" (nur zur Anzeige in dieser Liste).\r\nLeer lassen, um wieder \"", " (only shown in this list).\r\nLeave empty to show \"") + server + Lang.T("\" anzuzeigen.", "\" again."),
+                       cur, Lang.T("z. B. Büro-PC", "e.g. Office PC"), v => null))
             {
                 if (f.ShowDialog(this) != DialogResult.OK) return;
                 string v = Aliases.Clean(f.Input.Box.Text);
                 if (v.Length == 0 || v.Equals(server, StringComparison.OrdinalIgnoreCase)) aliases.Remove(server); else aliases[server] = v;
                 Aliases.Save(aliases);
-                Repair.Log("Anzeigename " + server + ": " + (aliases.ContainsKey(server) ? aliases[server] : "entfernt"));
+                Repair.Log(Lang.T("Anzeigename ", "Display name ") + server + ": " + (aliases.ContainsKey(server) ? aliases[server] : Lang.T("entfernt", "removed")));
                 Rebuild();
                 list.Invalidate();
             }
@@ -2850,27 +2882,27 @@ namespace HyperVServerliste
         {
             string mac;
             macs.TryGetValue(server, out mac);
-            using (InputForm f = new InputForm("MAC-Adresse", "MAC-Adresse(n) von " + server + " für Wake-on-LAN, mehrere mit Komma trennen.\r\nLeer lassen, um sie zu entfernen.",
+            using (InputForm f = new InputForm(Lang.T("MAC-Adresse", "MAC address"), Lang.T("MAC-Adresse(n) von ", "MAC address(es) of ") + server + Lang.T(" für Wake-on-LAN, mehrere mit Komma trennen.\r\nLeer lassen, um sie zu entfernen.", " for Wake-on-LAN, separate several with commas.\r\nLeave empty to remove."),
                        mac, "z. B. 00-15-5D-01-02-03",
-                       v => v.Trim().Length == 0 ? null : (Wol.Split(v).Count == 0 ? "Keine gültige MAC-Adresse gefunden." : Wol.Validate(v))))
+                       v => v.Trim().Length == 0 ? null : (Wol.Split(v).Count == 0 ? Lang.T("Keine gültige MAC-Adresse gefunden.", "No valid MAC address found.") : Wol.Validate(v))))
             {
                 if (f.ShowDialog(this) != DialogResult.OK) return;
                 string v = f.Input.Box.Text.Trim();
                 if (v.Length == 0) macs.Remove(server); else macs[server] = Wol.Join(Wol.Split(v));
                 Wol.Save(macs);
-                Repair.Log("MAC-Adresse " + server + ": " + (v.Length == 0 ? "entfernt" : macs[server]));
+                Repair.Log(Lang.T("MAC-Adresse ", "MAC address ") + server + ": " + (v.Length == 0 ? Lang.T("entfernt", "removed") : macs[server]));
                 Rebuild();
             }
         }
 
         void Wake(string server, string mac)
         {
-            busyText = "Sende Weckruf an " + server + " ...";
+            busyText = Lang.T("Sende Weckruf an ", "Sending wake-up to ") + server + " ...";
             UpdateStatus();
             ThreadPool.QueueUserWorkItem(delegate
             {
                 string err = Wol.Send(mac);
-                Repair.Log("Wake-on-LAN " + server + " (" + mac + ")" + (err == null ? ": gesendet" : ": " + err));
+                Repair.Log("Wake-on-LAN " + server + " (" + mac + ")" + (err == null ? Lang.T(": gesendet", ": sent") : ": " + err));
                 try
                 {
                     BeginInvoke((MethodInvoker)delegate
@@ -2879,12 +2911,12 @@ namespace HyperVServerliste
                         {
                             busyText = null;
                             UpdateStatus();
-                            MessageBox.Show(this, "Weckruf an " + server + " fehlgeschlagen:\r\n\r\n" + err, Text,
+                            MessageBox.Show(this, Lang.T("Weckruf an ", "Wake-up to ") + server + Lang.T(" fehlgeschlagen:\r\n\r\n", " failed:\r\n\r\n") + err, Text,
                                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
                             return;
                         }
-                        busyText = "Weckruf an " + server + " gesendet";
-                        tips.SetToolTip(lblStatus, server + " erscheint, sobald er hochgefahren ist.");
+                        busyText = Lang.T("Weckruf an ", "Wake-up to ") + server + Lang.T(" gesendet", " sent");
+                        tips.SetToolTip(lblStatus, server + Lang.T(" erscheint, sobald er hochgefahren ist.", " appears as soon as it has started."));
                         UpdateStatus();
                         System.Windows.Forms.Timer once = new System.Windows.Forms.Timer();
                         once.Interval = 8000;
@@ -2903,10 +2935,10 @@ namespace HyperVServerliste
             ContextMenuStrip m = Ui.Menu();
             m.Items.Add(Ui.MenuNote(vm.Name + "  ·  " + vm.StateText, true));
 
-            ToolStripMenuItem start = Item("Starten", "\uE768", t, vm.CanStart, delegate { VmAction(row, "start"); });
-            ToolStripMenuItem stop = Item("Herunterfahren", "\uE7E8", t, vm.Running, delegate { VmAction(row, "shutdown"); });
-            ToolStripMenuItem restart = Item("Neu starten", "\uE777", t, vm.Running, delegate { VmAction(row, "reboot"); });
-            ToolStripMenuItem connect = Item("Verbinden", "\uE8A7", t, true, delegate { ConnectVm(row); });
+            ToolStripMenuItem start = Item(Lang.T("Starten", "Start"), "\uE768", t, vm.CanStart, delegate { VmAction(row, "start"); });
+            ToolStripMenuItem stop = Item(Lang.T("Herunterfahren", "Shut down"), "\uE7E8", t, vm.Running, delegate { VmAction(row, "shutdown"); });
+            ToolStripMenuItem restart = Item(Lang.T("Neu starten", "Restart"), "\uE777", t, vm.Running, delegate { VmAction(row, "reboot"); });
+            ToolStripMenuItem connect = Item(Lang.T("Verbinden", "Connect"), "\uE8A7", t, true, delegate { ConnectVm(row); });
             connect.Font = new Font(m.Font, FontStyle.Bold);
             m.Items.Add(connect);
             m.Items.Add(new ToolStripSeparator());
@@ -2930,7 +2962,7 @@ namespace HyperVServerliste
         {
             string err = Hv.Connect(row.Server, row.Vm.Id);
             if (err != null)
-                MessageBox.Show(this, "Verbinden fehlgeschlagen:\r\n\r\n" + err, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, Lang.T("Verbinden fehlgeschlagen:\r\n\r\n", "Connect failed:\r\n\r\n") + err, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
         // Ganzen Server neu starten / herunterfahren
@@ -2938,20 +2970,20 @@ namespace HyperVServerliste
         {
             ServerState st = StateOf(server);
             int running = st.Vms == null ? 0 : st.Vms.Count(v => v.Running);
-            string what = reboot ? "neu starten" : "herunterfahren";
-            string vmText = running == 0 ? "Auf dem Server läuft keine VM."
-                : (running == 1 ? "Auf dem Server läuft 1 VM." : "Auf dem Server laufen " + running + " VMs.") +
-                  "\r\nHyper-V behandelt sie nach ihrer automatischen Stopp-Aktion (speichern oder herunterfahren).";
-            if (MessageBox.Show(this, "Server " + server + " jetzt " + what + "?\r\n\r\n" + vmText +
-                    "\r\nOffene Programme und Anmeldungen auf dem Server werden ohne Rückfrage beendet.", Text,
+            string what = reboot ? Lang.T("neu starten", "restart") : Lang.T("herunterfahren", "shut down");
+            string vmText = running == 0 ? Lang.T("Auf dem Server läuft keine VM.", "No VM is running on the server.")
+                : (running == 1 ? Lang.T("Auf dem Server läuft 1 VM.", "1 VM is running on the server.") : Lang.T("Auf dem Server laufen ", "VMs running on the server: ") + running + Lang.T(" VMs.", ".")) +
+                  Lang.T("\r\nHyper-V behandelt sie nach ihrer automatischen Stopp-Aktion (speichern oder herunterfahren).", "\r\nHyper-V handles them according to their automatic stop action (save or shut down).");
+            if (MessageBox.Show(this, Lang.T("Server " + server + " jetzt " + what + "?", "Server " + server + ": " + what + " now?") + "\r\n\r\n" + vmText +
+                    Lang.T("\r\nOffene Programme und Anmeldungen auf dem Server werden ohne Rückfrage beendet.", "\r\nOpen programs and sessions on the server will be closed without asking."), Text,
                     MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
                 return;
-            busyText = (reboot ? "Starte neu: " : "Fahre herunter: ") + server + " ...";
+            busyText = (reboot ? Lang.T("Starte neu: ", "Restarting: ") : Lang.T("Fahre herunter: ", "Shutting down: ")) + server + " ...";
             UpdateStatus();
             ThreadPool.QueueUserWorkItem(delegate
             {
                 string err = Hv.PowerServer(server, reboot);
-                Repair.Log("Server " + (reboot ? "Neustart " : "Herunterfahren ") + server + (err == null ? ": OK" : ": " + err));
+                Repair.Log("Server " + (reboot ? Lang.T("Neustart ", "Restart ") : Lang.T("Herunterfahren ", "Shutdown ")) + server + (err == null ? ": OK" : ": " + err));
                 try
                 {
                     BeginInvoke((MethodInvoker)delegate
@@ -2959,7 +2991,7 @@ namespace HyperVServerliste
                         busyText = null;
                         UpdateStatus();
                         if (err != null)
-                            MessageBox.Show(this, server + " konnte nicht " + (reboot ? "neu gestartet" : "heruntergefahren") + " werden.\r\n\r\n" + err, Text,
+                            MessageBox.Show(this, server + Lang.T(" konnte nicht ", " could not be ") + (reboot ? Lang.T("neu gestartet", "restarted") : Lang.T("heruntergefahren", "shut down")) + Lang.T(" werden.\r\n\r\n", ".\r\n\r\n") + err, Text,
                                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         CheckNow();
                     });
@@ -2974,12 +3006,12 @@ namespace HyperVServerliste
             string server = row.Server;
             if (action != "start")
             {
-                string what = action == "reboot" ? "neu starten" : "herunterfahren";
-                if (MessageBox.Show(this, "VM \"" + vm.Name + "\" auf " + server + " " + what + "?", Text,
+                string what = action == "reboot" ? Lang.T("neu starten", "restart") : Lang.T("herunterfahren", "shut down");
+                if (MessageBox.Show(this, Lang.T("VM \"" + vm.Name + "\" auf " + server + " " + what + "?", "VM \"" + vm.Name + "\" on " + server + ": " + what + "?"), Text,
                         MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
                     return;
             }
-            string label = action == "start" ? "Starte" : action == "reboot" ? "Starte neu:" : "Fahre herunter:";
+            string label = action == "start" ? Lang.T("Starte", "Starting") : action == "reboot" ? Lang.T("Starte neu:", "Restarting:") : Lang.T("Fahre herunter:", "Shutting down:");
             busyText = label + " " + vm.Name + " ...";
             UpdateStatus();
             ThreadPool.QueueUserWorkItem(delegate
@@ -2993,7 +3025,7 @@ namespace HyperVServerliste
                         busyText = null;
                         UpdateStatus();
                         if (err != null)
-                            MessageBox.Show(this, "\"" + vm.Name + "\": Aktion fehlgeschlagen.\r\n\r\n" + err, Text,
+                            MessageBox.Show(this, "\"" + vm.Name + Lang.T("\": Aktion fehlgeschlagen.\r\n\r\n", "\": action failed.\r\n\r\n") + err, Text,
                                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         CheckNow();
                         System.Windows.Forms.Timer once = new System.Windows.Forms.Timer();
@@ -3014,6 +3046,14 @@ namespace HyperVServerliste
             {
                 if (f.ShowDialog(this) == DialogResult.OK)
                 {
+                    if (f.LanguageChanged)
+                    {
+                        // Neue Sprache: Programm neu starten (alle Texte werden beim Start gesetzt)
+                        SaveBounds(Wide);
+                        Repair.Log("Sprache geändert: " + Lang.Setting);
+                        Application.Restart();
+                        return;
+                    }
                     macs = Wol.Load();
                     hidden = HiddenVms.Load();
                     aliases = Aliases.Load();
@@ -3112,22 +3152,25 @@ namespace HyperVServerliste
         FluentInput input = new FluentInput();
         FluentCard card = new FluentCard();
         FluentList list = new FluentList();
-        FluentButton btnAdd = new FluentButton("Hinzufügen", "\uE710", FluentButton.Kinds.Standard);
+        FluentButton btnAdd = new FluentButton(Lang.T("Hinzufügen", "Add"), "\uE710", FluentButton.Kinds.Standard);
         FluentButton btnUp = new FluentButton("", "\uE74A", FluentButton.Kinds.Subtle);
         FluentButton btnDown = new FluentButton("", "\uE74B", FluentButton.Kinds.Subtle);
         FluentButton btnRemove = new FluentButton("", "\uE74D", FluentButton.Kinds.Subtle);
-        FluentButton btnCancel = new FluentButton("Abbrechen", null, FluentButton.Kinds.Standard);
-        FluentButton btnSave = new FluentButton("Speichern", "\uE74E", FluentButton.Kinds.Accent);
+        FluentButton btnCancel = new FluentButton(Lang.T("Abbrechen", "Cancel"), null, FluentButton.Kinds.Standard);
+        FluentButton btnSave = new FluentButton(Lang.T("Speichern", "Save"), "\uE74E", FluentButton.Kinds.Accent);
         FluentButton btnMac = new FluentButton("", "\uE839", FluentButton.Kinds.Subtle);
         FluentButton btnAlias = new FluentButton("", "\uE8AC", FluentButton.Kinds.Subtle);
         Label lblShow = new Label();
         FluentToggle chkWide = new FluentToggle("");
-        SettingCard cardHide, cardWide, cardLog, cardGit, cardBackup, cardTool;
-        FluentButton btnBackup = new FluentButton("Sichern …", "\uE74E", FluentButton.Kinds.Standard);
-        FluentButton btnRestore = new FluentButton("Wiederherstellen …", "\uE896", FluentButton.Kinds.Standard);
+        SettingCard cardHide, cardWide, cardLog, cardGit, cardBackup, cardTool, cardLang;
+        FluentButton btnLang = new FluentButton("", "\uE774", FluentButton.Kinds.Standard);
+        string pendingLang;
+        public bool LanguageChanged;
+        FluentButton btnBackup = new FluentButton(Lang.T("Sichern …", "Back up …"), "\uE74E", FluentButton.Kinds.Standard);
+        FluentButton btnRestore = new FluentButton(Lang.T("Wiederherstellen …", "Restore …"), "\uE896", FluentButton.Kinds.Standard);
         bool? pendingDark;      // Design aus einer Sicherung, wird beim Speichern übernommen
         const string GitHubUser = "kulmi84";
-        const string GitHubRepo = "hyperv-tool";
+        const string GitHubRepo = "Hyper-V-Serverliste";
         ToolTip tips = new ToolTip();
 
         Dictionary<string, string> macs = Wol.Load();
@@ -3143,10 +3186,10 @@ namespace HyperVServerliste
         public SettingsForm(List<string> servers, Dictionary<string, List<VmInfo>> known)
         {
             this.known = known;
-            Text = "Einstellungen";
+            Text = Lang.T("Einstellungen", "Settings");
             Font = Theme.UiFont;
             AutoScaleMode = AutoScaleMode.None;
-            ClientSize = new Size(Theme.S(520), Theme.S(808));
+            ClientSize = new Size(Theme.S(520), Theme.S(866));
             MinimumSize = new Size(Theme.S(440), Theme.S(600));
             StartPosition = FormStartPosition.CenterParent;
             ShowInTaskbar = false;
@@ -3158,12 +3201,12 @@ namespace HyperVServerliste
             root.Dock = DockStyle.Fill;
             root.Padding = new Padding(Theme.S(16), Theme.S(8), Theme.S(16), Theme.S(14));
             root.ColumnCount = 1;
-            root.RowCount = 12;
+            root.RowCount = 13;
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));          // 0 "Server"
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));          // 1 Eingabe
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));     // 2 Liste + Symbol-Buttons
-            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));          // 3 "Anzeige"
+            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));          // 3 Lang.T("Anzeige", "Display")
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));          // 4 VMs ausblenden
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));          // 5 Breite Ansicht
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));          // 6 "Info"
@@ -3172,6 +3215,7 @@ namespace HyperVServerliste
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));          // 9 Protokoll
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));          // 10 GitHub
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));          // 11 Abbrechen / Speichern
+            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));          // 12 (Reserve)
             Controls.Add(root);
 
             Font section = new Font(Theme.HeadFont.FontFamily, 11.5f, Theme.HeadFont.Style);
@@ -3188,7 +3232,7 @@ namespace HyperVServerliste
             input.Height = Theme.S(32);
             input.Anchor = AnchorStyles.Left | AnchorStyles.Right;
             input.Margin = new Padding(0, 0, Theme.S(8), 0);
-            Ui.Cue(txtName, "Servername, z. B. HV-SERVER01");
+            Ui.Cue(txtName, Lang.T("Servername, z. B. HV-SERVER01", "Server name, e.g. HV-SERVER01"));
             top.Controls.Add(input, 0, 0);
             btnAdd.AutoSize = true;
             btnAdd.Margin = new Padding(0);
@@ -3244,7 +3288,7 @@ namespace HyperVServerliste
             side.AutoSize = true;
             side.WrapContents = false;
             side.Margin = new Padding(Theme.S(6), 0, 0, 0);
-            if (Theme.IconFont == null) { btnUp.Text = "Hoch"; btnDown.Text = "Runter"; btnAlias.Text = "Name"; btnMac.Text = "MAC"; btnRemove.Text = "Entf."; }
+            if (Theme.IconFont == null) { btnUp.Text = Lang.T("Hoch", "Up"); btnDown.Text = Lang.T("Runter", "Down"); btnAlias.Text = "Name"; btnMac.Text = "MAC"; btnRemove.Text = Lang.T("Entf.", "Del"); }
             foreach (FluentButton b in new[] { btnUp, btnDown, btnAlias, btnMac, btnRemove })
             {
                 b.Small = true;
@@ -3254,49 +3298,70 @@ namespace HyperVServerliste
             }
             btnAlias.Margin = new Padding(0, Theme.S(10), 0, Theme.S(2));     // etwas Abstand zu den Pfeilen
             btnRemove.Margin = new Padding(0, Theme.S(10), 0, 0);
-            tips.SetToolTip(btnUp, "Nach oben");
-            tips.SetToolTip(btnDown, "Nach unten");
-            tips.SetToolTip(btnRemove, "Entfernen (Entf)");
+            tips.SetToolTip(btnUp, Lang.T("Nach oben", "Move up"));
+            tips.SetToolTip(btnDown, Lang.T("Nach unten", "Move down"));
+            tips.SetToolTip(btnRemove, Lang.T("Entfernen (Entf)", "Remove (Del)"));
             btnUp.Click += delegate { MoveItem(-1); };
             btnDown.Click += delegate { MoveItem(1); };
             btnMac.Click += delegate { EditMac(); };
             btnAlias.Click += delegate { EditAlias(); };
-            tips.SetToolTip(btnAlias, "Anzeigenamen ändern (z. B. Name statt IP-Adresse)");
+            tips.SetToolTip(btnAlias, Lang.T("Anzeigenamen ändern (z. B. Name statt IP-Adresse)", "Change display name (e.g. a name instead of an IP address)"));
             list.DoubleClick += delegate { EditAlias(); };
             btnRemove.Click += delegate { RemoveSelected(); };
             mid.Controls.Add(side, 1, 0);
             root.Controls.Add(mid, 0, 2);
 
             // Anzeige
-            lblShow.Text = "Anzeige";
+            lblShow.Text = Lang.T("Anzeige", "Display");
             lblShow.Font = section;
             lblShow.AutoSize = true;
             lblShow.Margin = new Padding(0, Theme.S(16), 0, Theme.S(8));
             root.Controls.Add(lblShow, 0, 3);
 
-            cardHide = new SettingCard("\uED1A", "VMs ausblenden", "", null, "\uE76C");
+            cardHide = new SettingCard("\uED1A", Lang.T("VMs ausblenden", "Hide VMs"), "", null, "\uE76C");
             cardHide.Click += delegate { PickVms(); };
 
             startWide = Theme.LoadWide();
             chkWide.Checked = startWide;
             chkWide.Size = new Size(Theme.S(44), Theme.S(24));
-            cardWide = new SettingCard("\uE740", "Breite Ansicht", "Alle Spalten wie im Hyper-V-Manager", chkWide, null);
+            cardWide = new SettingCard("\uE740", Lang.T("Breite Ansicht", "Wide view"), Lang.T("Alle Spalten wie im Hyper-V-Manager", "All columns like in Hyper-V Manager"), chkWide, null);
+
+            // Sprache: Automatisch / Deutsch / English
+            btnLang.Small = true;
+            btnLang.Text = Lang.Label(Lang.Setting);
+            btnLang.Size = new Size(Theme.S(150), btnLang.GetPreferredSize(Size.Empty).Height);
+            btnLang.Click += delegate
+            {
+                ContextMenuStrip m = Ui.Menu();
+                string cur = pendingLang ?? Lang.Setting;
+                foreach (string opt in new[] { "Auto", "Deutsch", "English" })
+                {
+                    string o = opt;
+                    ToolStripMenuItem it = new ToolStripMenuItem(Lang.Label(o));
+                    it.Checked = cur.Equals(o, StringComparison.OrdinalIgnoreCase);
+                    it.Click += delegate { pendingLang = o; btnLang.Text = Lang.Label(o); btnLang.Invalidate(); };
+                    m.Items.Add(it);
+                }
+                m.Show(btnLang, new Point(0, btnLang.Height));
+            };
+            cardLang = new SettingCard("\uE774", "Sprache · Language",
+                Lang.T("Automatisch: nach der Windows-Sprache", "Automatic: follows the Windows language"), btnLang, null);
 
             // Info
-            lblMore.Text = "Sicherung, Werkzeuge und Info";
+            lblMore.Text = Lang.T("Sicherung, Werkzeuge und Info", "Backup, tools and info");
             lblMore.Font = section;
             lblMore.AutoSize = true;
             lblMore.Margin = new Padding(0, Theme.S(16), 0, Theme.S(8));
 
-            cardTool = new SettingCard("\uE90F", "Server ohne Domäne einrichten", "PowerShell-Tool: TrustedHosts, WinRM, gespiegeltes Konto", null, "\uE8A7");
+            cardTool = new SettingCard("\uE90F", Lang.T("Server ohne Domäne einrichten", "Set up servers outside the domain"), Lang.T("PowerShell-Tool: TrustedHosts, WinRM, gespiegeltes Konto", "PowerShell tool: TrustedHosts, WinRM, mirrored account"), null, "\uE8A7");
             cardTool.Click += delegate
             {
                 string err = PsTool.Start();
-                if (err != null) MessageBox.Show(this, "Das PowerShell-Tool konnte nicht gestartet werden:\r\n\r\n" + err, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                if (err != null) MessageBox.Show(this, Lang.T("Das PowerShell-Tool konnte nicht gestartet werden:\r\n\r\n", "The PowerShell tool could not be started:\r\n\r\n") + err, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             };
-            tips.SetToolTip(cardTool, "Startet das Hyper-V Tool (PowerShell) für Server außerhalb der Domäne");
+            tips.SetToolTip(cardTool, Lang.T("Startet das Hyper-V Tool (PowerShell) für Server außerhalb der Domäne", "Starts the Hyper-V Tool (PowerShell) for servers outside the domain"));
 
-            cardLog = new SettingCard("\uE7C3", "Protokoll", "Abgleich, Weckrufe, VM- und Server-Aktionen", null, "\uE8A7");
+            cardLog = new SettingCard("\uE7C3", Lang.T("Protokoll", "Log"), Lang.T("Abgleich, Weckrufe, VM- und Server-Aktionen", "Sync, wake-ups, VM and server actions"), null, "\uE8A7");
             cardLog.Click += delegate { OpenLog(); };
 
             Version v = Assembly.GetExecutingAssembly().GetName().Version;
@@ -3307,7 +3372,7 @@ namespace HyperVServerliste
                 try { Process.Start("https://github.com/" + GitHubUser + "/" + GitHubRepo); }
                 catch (Exception ex) { MessageBox.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
             };
-            tips.SetToolTip(cardGit, "Repository im Browser öffnen");
+            tips.SetToolTip(cardGit, Lang.T("Repository im Browser öffnen", "Open repository in browser"));
 
             // Sichern / Wiederherstellen: zwei Buttons rechts in der Karte
             FlowLayoutPanel backupButtons = new FlowLayoutPanel();
@@ -3324,18 +3389,19 @@ namespace HyperVServerliste
             backupButtons.Size = backupButtons.GetPreferredSize(Size.Empty);
             btnBackup.Click += delegate { Backup(); };
             btnRestore.Click += delegate { Restore(); };
-            cardBackup = new SettingCard("\uE8F7", "Einstellungen sichern", "Für einen anderen PC", backupButtons, null);
-            tips.SetToolTip(btnBackup, "Serverliste, MAC-Adressen, ausgeblendete VMs und Ansicht in eine Datei sichern");
-            tips.SetToolTip(btnRestore, "Sicherung einlesen; danach mit Speichern übernehmen");
+            cardBackup = new SettingCard("\uE8F7", Lang.T("Einstellungen sichern", "Back up settings"), Lang.T("Für einen anderen PC", "For another PC"), backupButtons, null);
+            tips.SetToolTip(btnBackup, Lang.T("Serverliste, MAC-Adressen, ausgeblendete VMs und Ansicht in eine Datei sichern", "Save server list, MAC addresses, hidden VMs and view to a file"));
+            tips.SetToolTip(btnRestore, Lang.T("Sicherung einlesen; danach mit Speichern übernehmen", "Load a backup; apply it with Save"));
 
-            foreach (SettingCard c in new[] { cardHide, cardWide, cardBackup, cardTool, cardLog, cardGit }) { c.Dock = DockStyle.Fill; c.Height = Theme.S(52); }
+            foreach (SettingCard c in new[] { cardHide, cardWide, cardLang, cardBackup, cardTool, cardLog, cardGit }) { c.Dock = DockStyle.Fill; c.Height = Theme.S(52); }
             root.Controls.Add(cardHide, 0, 4);
             root.Controls.Add(cardWide, 0, 5);
-            root.Controls.Add(lblMore, 0, 6);
-            root.Controls.Add(cardBackup, 0, 7);
-            root.Controls.Add(cardTool, 0, 8);
-            root.Controls.Add(cardLog, 0, 9);
-            root.Controls.Add(cardGit, 0, 10);
+            root.Controls.Add(cardLang, 0, 6);
+            root.Controls.Add(lblMore, 0, 7);
+            root.Controls.Add(cardBackup, 0, 8);
+            root.Controls.Add(cardTool, 0, 9);
+            root.Controls.Add(cardLog, 0, 10);
+            root.Controls.Add(cardGit, 0, 11);
 
             // Abbrechen / Speichern (rechts, mit Abstand)
             TableLayoutPanel bottom = Ui.Grid(3);
@@ -3351,7 +3417,7 @@ namespace HyperVServerliste
             btnCancel.Click += delegate { Close(); };
             bottom.Controls.Add(btnCancel, 1, 0);
             bottom.Controls.Add(btnSave, 2, 0);
-            root.Controls.Add(bottom, 0, 11);
+            root.Controls.Add(bottom, 0, 12);
 
             AcceptButton = btnAdd;
             txtName.Enter += delegate { AcceptButton = btnAdd; };
@@ -3360,8 +3426,8 @@ namespace HyperVServerliste
             KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) { Close(); e.Handled = true; } };
             FormClosing += (s, e) =>
             {
-                if (DialogResult == DialogResult.OK || (!dirty && !macsDirty && !hiddenDirty && !aliasDirty && pendingDark == null && chkWide.Checked == startWide)) return;
-                DialogResult r = MessageBox.Show(this, "Änderungen speichern?", Text,
+                if (DialogResult == DialogResult.OK || (!dirty && !macsDirty && !hiddenDirty && !aliasDirty && pendingDark == null && pendingLang == null && chkWide.Checked == startWide)) return;
+                DialogResult r = MessageBox.Show(this, Lang.T("Änderungen speichern?", "Save changes?"), Text,
                     MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
                 if (r == DialogResult.Cancel) e.Cancel = true;
                 else if (r == DialogResult.Yes)
@@ -3378,7 +3444,7 @@ namespace HyperVServerliste
             list.ApplyTheme();
             lblServers.ForeColor = lblMore.ForeColor = lblShow.ForeColor = t.Text;
             input.ApplyTheme();
-            foreach (SettingCard c in new[] { cardHide, cardWide, cardBackup, cardTool, cardLog, cardGit }) c.ApplyTheme();
+            foreach (SettingCard c in new[] { cardHide, cardWide, cardLang, cardBackup, cardTool, cardLog, cardGit }) c.ApplyTheme();
             backupButtons.BackColor = t.Card;
             UpdateCards();
             Shown += delegate { txtName.Focus(); };
@@ -3396,12 +3462,12 @@ namespace HyperVServerliste
             string mac;
             bool local = server != null && Hv.IsLocal(server);
             btnMac.Enabled = server != null && !local;
-            tips.SetToolTip(btnMac, server == null ? "MAC-Adresse (Wake-on-LAN)"
-                : local ? server + " ist dieser PC – kein Aufwecken nötig"
-                : macs.TryGetValue(server, out mac) ? "MAC-Adresse von " + server + " ändern (" + mac + ")"
-                : "MAC-Adresse von " + server + " für Wake-on-LAN eintragen");
+            tips.SetToolTip(btnMac, server == null ? Lang.T("MAC-Adresse (Wake-on-LAN)", "MAC address (Wake-on-LAN)")
+                : local ? server + Lang.T(" ist dieser PC – kein Aufwecken nötig", " is this PC – no wake-up needed")
+                : macs.TryGetValue(server, out mac) ? Lang.T("MAC-Adresse von ", "MAC address of ") + server + Lang.T(" ändern (", " – change (") + mac + ")"
+                : Lang.T("MAC-Adresse von ", "MAC address of ") + server + Lang.T(" für Wake-on-LAN eintragen", " – enter for Wake-on-LAN"));
             int n = hidden.Count;
-            cardHide.Description = n == 0 ? "Keine VM ausgeblendet" : n == 1 ? "1 VM ausgeblendet" : n + " VMs ausgeblendet";
+            cardHide.Description = n == 0 ? Lang.T("Keine VM ausgeblendet", "No VM hidden") : n == 1 ? Lang.T("1 VM ausgeblendet", "1 VM hidden") : n + Lang.T(" VMs ausgeblendet", " VMs hidden");
             cardHide.Invalidate();
         }
 
@@ -3418,7 +3484,7 @@ namespace HyperVServerliste
             Color bgc = sel ? t.Selected : hov ? t.Hover : t.Card;
             string name = (string)list.Items[e.Index];
             string mac;
-            string info = Hv.IsLocal(name) ? "dieser PC" : macs.TryGetValue(name, out mac) ? Wol.Short(mac) : "MAC fehlt";
+            string info = Hv.IsLocal(name) ? Lang.T("dieser PC", "this PC") : macs.TryGetValue(name, out mac) ? Wol.Short(mac) : Lang.T("MAC fehlt", "MAC missing");
             int iw = Theme.S(140);
             Ui.Text(g, info, Theme.MetaFont, new Rectangle(r.Right - iw - Theme.S(10), r.Y, iw, r.Height), t.Muted, bgc, true);
             string shown = Aliases.Show(aliases, name);
@@ -3441,8 +3507,8 @@ namespace HyperVServerliste
             if (server == null) return;
             string cur;
             aliases.TryGetValue(server, out cur);
-            using (InputForm f = new InputForm("Anzeigename", "Anzeigename für " + server + " (nur zur Anzeige in der Liste).\r\nLeer lassen, um wieder \"" + server + "\" anzuzeigen.",
-                       cur, "z. B. Büro-PC", v => null))
+            using (InputForm f = new InputForm(Lang.T("Anzeigename", "Display name"), Lang.T("Anzeigename für ", "Display name for ") + server + Lang.T(" (nur zur Anzeige in der Liste).\r\nLeer lassen, um wieder \"", " (only shown in the list).\r\nLeave empty to show \"") + server + Lang.T("\" anzuzeigen.", "\" again."),
+                       cur, Lang.T("z. B. Büro-PC", "e.g. Office PC"), v => null))
             {
                 if (f.ShowDialog(this) != DialogResult.OK) return;
                 string v = Aliases.Clean(f.Input.Box.Text);
@@ -3458,9 +3524,9 @@ namespace HyperVServerliste
             if (server == null) return;
             string mac;
             macs.TryGetValue(server, out mac);
-            using (InputForm f = new InputForm("MAC-Adresse", "MAC-Adresse(n) von " + server + " für Wake-on-LAN, mehrere mit Komma trennen.\r\nLeer lassen, um sie zu entfernen.",
+            using (InputForm f = new InputForm(Lang.T("MAC-Adresse", "MAC address"), Lang.T("MAC-Adresse(n) von ", "MAC address(es) of ") + server + Lang.T(" für Wake-on-LAN, mehrere mit Komma trennen.\r\nLeer lassen, um sie zu entfernen.", " for Wake-on-LAN, separate several with commas.\r\nLeave empty to remove."),
                        mac, "z. B. 00-15-5D-01-02-03",
-                       v => v.Trim().Length == 0 ? null : (Wol.Split(v).Count == 0 ? "Keine gültige MAC-Adresse gefunden." : Wol.Validate(v))))
+                       v => v.Trim().Length == 0 ? null : (Wol.Split(v).Count == 0 ? Lang.T("Keine gültige MAC-Adresse gefunden.", "No valid MAC address found.") : Wol.Validate(v))))
             {
                 if (f.ShowDialog(this) != DialogResult.OK) return;
                 string v = f.Input.Box.Text.Trim();
@@ -3494,12 +3560,12 @@ namespace HyperVServerliste
                 if (n.Length == 0) continue;
                 if (!System.Text.RegularExpressions.Regex.IsMatch(n, @"^[A-Z0-9._-]+$"))
                 {
-                    MessageBox.Show(this, "\"" + raw + "\" ist kein gültiger Servername.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show(this, "\"" + raw + Lang.T("\" ist kein gültiger Servername.", "\" is not a valid server name."), Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
                     continue;
                 }
                 if (Servers().Any(s => string.Equals(s, n, StringComparison.OrdinalIgnoreCase)))
                 {
-                    MessageBox.Show(this, n + " steht schon in der Liste.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show(this, n + Lang.T(" steht schon in der Liste.", " is already in the list."), Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
                     continue;
                 }
                 list.Items.Add(n);
@@ -3539,15 +3605,15 @@ namespace HyperVServerliste
         {
             using (SaveFileDialog d = new SaveFileDialog())
             {
-                d.Title = "Einstellungen sichern";
-                d.Filter = "Hyper-V-Serverliste-Sicherung (*.hvsl)|*.hvsl|Alle Dateien (*.*)|*.*";
+                d.Title = Lang.T("Einstellungen sichern", "Back up settings");
+                d.Filter = Lang.T("Hyper-V-Serverliste-Sicherung (*.hvsl)|*.hvsl|Alle Dateien (*.*)|*.*", "Hyper-V Serverliste backup (*.hvsl)|*.hvsl|All files (*.*)|*.*");
                 d.FileName = "Hyper-V Serverliste " + Environment.MachineName + " " + DateTime.Now.ToString("yyyy-MM-dd") + ".hvsl";
                 d.InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
                 if (d.ShowDialog(this) != DialogResult.OK) return;
                 Version v = Assembly.GetExecutingAssembly().GetName().Version;
                 List<string> lines = new List<string>();
                 lines.Add("# Hyper-V Serverliste – Sicherung");
-                lines.Add("# Version " + v.Major + "." + v.Minor + ", erstellt " + DateTime.Now.ToString("yyyy-MM-dd HH:mm") + " auf " +
+                lines.Add("# Version " + v.Major + "." + v.Minor + ", erstellt " + DateTime.Now.ToString("yyyy-MM-dd HH:mm") + Lang.T(" auf ", " on ") +
                           Environment.MachineName + " (" + Environment.UserDomainName + "\\" + Environment.UserName + ")");
                 lines.Add("[Server]");
                 lines.AddRange(Servers());
@@ -3560,17 +3626,18 @@ namespace HyperVServerliste
                 lines.Add("[Einstellungen]");
                 lines.Add("Design=" + ((pendingDark ?? Theme.Current.Dark) ? "Dunkel" : "Hell"));
                 lines.Add("Ansicht=" + (chkWide.Checked ? "Breit" : "Schmal"));
+                lines.Add("Sprache=" + (pendingLang ?? Lang.Setting));
                 try
                 {
                     File.WriteAllLines(d.FileName, lines.ToArray(), new UTF8Encoding(true));
-                    Repair.Log("Einstellungen gesichert: " + d.FileName);
-                    MessageBox.Show(this, "Gesichert:\r\n" + d.FileName + "\r\n\r\n" + Servers().Count + " Server, " + macs.Count +
-                        " MAC-Adresse(n), " + hidden.Count + " ausgeblendete VM(s), Design und Ansicht.", Text,
+                    Repair.Log(Lang.T("Einstellungen gesichert: ", "Settings backed up: ") + d.FileName);
+                    MessageBox.Show(this, Lang.T("Gesichert:\r\n", "Saved:\r\n") + d.FileName + "\r\n\r\n" + Servers().Count + Lang.T(" Server, ", " servers, ") + macs.Count +
+                        Lang.T(" MAC-Adresse(n), ", " MAC address(es), ") + hidden.Count + Lang.T(" ausgeblendete VM(s), Design und Ansicht.", " hidden VM(s), theme and view."), Text,
                         MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show(this, "Sichern fehlgeschlagen:\r\n\r\n" + ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MessageBox.Show(this, Lang.T("Sichern fehlgeschlagen:\r\n\r\n", "Backup failed:\r\n\r\n") + ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
             }
         }
@@ -3580,8 +3647,8 @@ namespace HyperVServerliste
             string file;
             using (OpenFileDialog d = new OpenFileDialog())
             {
-                d.Title = "Einstellungen wiederherstellen";
-                d.Filter = "Hyper-V-Serverliste-Sicherung (*.hvsl)|*.hvsl|Alle Dateien (*.*)|*.*";
+                d.Title = Lang.T("Einstellungen wiederherstellen", "Restore settings");
+                d.Filter = Lang.T("Hyper-V-Serverliste-Sicherung (*.hvsl)|*.hvsl|Alle Dateien (*.*)|*.*", "Hyper-V Serverliste backup (*.hvsl)|*.hvsl|All files (*.*)|*.*");
                 d.InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
                 if (d.ShowDialog(this) != DialogResult.OK) return;
                 file = d.FileName;
@@ -3591,6 +3658,7 @@ namespace HyperVServerliste
             Dictionary<string, string> rMacs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             Dictionary<string, string> rHidden = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             Dictionary<string, string> rAlias = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            string rLang = null;
             string rDesign = null, rView = null;
             try
             {
@@ -3630,26 +3698,27 @@ namespace HyperVServerliste
                         string k = l.Substring(0, i).Trim(), v = l.Substring(i + 1).Trim();
                         if (k.Equals("Design", StringComparison.OrdinalIgnoreCase)) rDesign = v;
                         else if (k.Equals("Ansicht", StringComparison.OrdinalIgnoreCase)) rView = v;
+                        else if (k.Equals("Sprache", StringComparison.OrdinalIgnoreCase)) rLang = v;
                     }
                 }
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, "Die Sicherung konnte nicht gelesen werden:\r\n\r\n" + ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(this, Lang.T("Die Sicherung konnte nicht gelesen werden:\r\n\r\n", "The backup could not be read:\r\n\r\n") + ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
             if (rServers.Count == 0 && rMacs.Count == 0 && rHidden.Count == 0 && rAlias.Count == 0 && rDesign == null && rView == null)
             {
-                MessageBox.Show(this, "In dieser Datei steht keine Sicherung der Hyper-V Serverliste.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, Lang.T("In dieser Datei steht keine Sicherung der Hyper-V Serverliste.", "This file does not contain a Hyper-V Serverliste backup."), Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
             DialogResult r = MessageBox.Show(this,
-                "Gefunden: " + rServers.Count + " Server, " + rMacs.Count + " MAC-Adresse(n), " + rHidden.Count + " ausgeblendete VM(s), " + rAlias.Count + " Anzeigename(n)" +
-                (rDesign != null || rView != null ? ", Design und Ansicht" : "") + ".\r\n\r\n" +
-                "Ja: vorhandene Liste ersetzen\r\nNein: zur vorhandenen Liste hinzufügen\r\n\r\n" +
-                "Übernommen wird erst mit \"Speichern\".",
-                "Einstellungen wiederherstellen", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+                Lang.T("Gefunden: ", "Found: ") + rServers.Count + Lang.T(" Server, ", " servers, ") + rMacs.Count + Lang.T(" MAC-Adresse(n), ", " MAC address(es), ") + rHidden.Count + Lang.T(" ausgeblendete VM(s), ", " hidden VM(s), ") + rAlias.Count + Lang.T(" Anzeigename(n)", " display name(s)") +
+                (rDesign != null || rView != null ? Lang.T(", Design und Ansicht", ", theme and view") : "") + ".\r\n\r\n" +
+                Lang.T("Ja: vorhandene Liste ersetzen\r\nNein: zur vorhandenen Liste hinzufügen\r\n\r\n", "Yes: replace the existing list\r\nNo: add to the existing list\r\n\r\n") +
+                Lang.T("Übernommen wird erst mit \"Speichern\".", "Applied only with \"Save\"."),
+                Lang.T("Einstellungen wiederherstellen", "Restore settings"), MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
             if (r == DialogResult.Cancel) return;
             bool replace = r == DialogResult.Yes;
 
@@ -3660,25 +3729,26 @@ namespace HyperVServerliste
                 if (!Servers().Any(x => x.Equals(sname, StringComparison.OrdinalIgnoreCase))) list.Items.Add(sname);
             foreach (KeyValuePair<string, string> kv in rMacs) macs[kv.Key] = kv.Value;
             foreach (KeyValuePair<string, string> kv in rHidden) hidden[kv.Key] = kv.Value;
+            if (rLang != null && new[] { "Auto", "Deutsch", "English" }.Any(x => x.Equals(rLang, StringComparison.OrdinalIgnoreCase))) { pendingLang = rLang; btnLang.Text = Lang.Label(rLang); }
             if (rView != null) chkWide.Checked = rView.Equals("Breit", StringComparison.OrdinalIgnoreCase);
             if (rDesign != null) pendingDark = !rDesign.Equals("Hell", StringComparison.OrdinalIgnoreCase);
             if (list.Items.Count > 0 && list.SelectedIndex < 0) list.SelectedIndex = 0;
             dirty = macsDirty = hiddenDirty = true;
             list.Invalidate();
             UpdateCards();
-            Repair.Log("Sicherung eingelesen (" + (replace ? "ersetzt" : "hinzugefügt") + "): " + file);
+            Repair.Log(Lang.T("Sicherung eingelesen (", "Backup loaded (") + (replace ? Lang.T("ersetzt", "replaced") : Lang.T("hinzugefügt", "added")) + "): " + file);
         }
 
         void OpenLog()
         {
             try
             {
-                if (!File.Exists(Repair.LogPath)) Repair.Log("Protokoll angelegt");
+                if (!File.Exists(Repair.LogPath)) Repair.Log(Lang.T("Protokoll angelegt", "Log created"));
                 Process.Start("notepad.exe", "\"" + Repair.LogPath + "\"");
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, "Protokoll konnte nicht geöffnet werden:\r\n" + ex.Message, Text,
+                MessageBox.Show(this, Lang.T("Protokoll konnte nicht geöffnet werden:\r\n", "Log could not be opened:\r\n") + ex.Message, Text,
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
@@ -3689,6 +3759,11 @@ namespace HyperVServerliste
         {
             if (txtName.Text.Trim().Length > 0) AddServer();
             Theme.SaveWide(chkWide.Checked);
+            if (pendingLang != null)
+            {
+                if (!pendingLang.Equals(Lang.Setting, StringComparison.OrdinalIgnoreCase)) { Theme.Set("Sprache", pendingLang); LanguageChanged = true; }
+                pendingLang = null;
+            }
             if (pendingDark != null) { Theme.SaveDark(pendingDark.Value); pendingDark = null; }
             if (macsDirty) { Wol.Save(macs); macsDirty = false; }
             if (aliasDirty) { Aliases.Save(aliases); aliasDirty = false; }
@@ -3697,8 +3772,8 @@ namespace HyperVServerliste
             while (ManagerRunning())
             {
                 DialogResult r = MessageBox.Show(this,
-                    "Der Hyper-V-Manager ist geöffnet.\r\n\r\n" +
-                    "Bitte den Hyper-V-Manager schließen und dann \"Wiederholen\" klicken.",
+                    Lang.T("Der Hyper-V-Manager ist geöffnet.\r\n\r\n", "Hyper-V Manager is open.\r\n\r\n") +
+                    Lang.T("Bitte den Hyper-V-Manager schließen und dann \"Wiederholen\" klicken.", "Please close Hyper-V Manager and then click \"Retry\"."),
                     Text, MessageBoxButtons.RetryCancel, MessageBoxIcon.Warning);
                 if (r != DialogResult.Retry) return false;
             }
@@ -3706,14 +3781,14 @@ namespace HyperVServerliste
             {
                 List<string> servers = Servers();
                 Repair.WriteMaster(servers);
-                Repair.Log("Gespeichert (Programm): " + string.Join(", ", servers.ToArray()));
-                Repair.Run("Gespeichert", null, false);
+                Repair.Log(Lang.T("Gespeichert (Programm): ", "Saved (app): ") + string.Join(", ", servers.ToArray()));
+                Repair.Run(Lang.T("Gespeichert", "Saved"), null, false);
                 dirty = false;
                 return true;
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, "Speichern fehlgeschlagen:\r\n\r\n" + ex.Message, Text,
+                MessageBox.Show(this, Lang.T("Speichern fehlgeschlagen:\r\n\r\n", "Save failed:\r\n\r\n") + ex.Message, Text,
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return false;
             }
