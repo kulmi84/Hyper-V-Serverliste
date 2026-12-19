@@ -1,0 +1,6 @@
+*.ps1 -text
+*.cmd -text
+*.exe binary
+*.ico binary
+*.png binary
+*.nsi text eol=crlf
