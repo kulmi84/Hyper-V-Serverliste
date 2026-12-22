@@ -25,7 +25,6 @@ Aktuelle Version: **3.0** · Deutsch und Englisch / German and English
   <img src="docs/10-serverliste-dunkel.png" alt="Serverliste, dunkles Design" width="340">
   <img src="docs/11-serverliste-hell.png" alt="Serverliste, helles Design" width="340">
 </p>
-<p align="center"><sub>Abbildungen: Version 2.14 (nachgebaut)</sub></p>
 
 ### Installation
 
