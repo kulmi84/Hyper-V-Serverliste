@@ -1,4 +1,7 @@
-; Setup für "Hyper-V Serverliste"
+; Setup für "Hyper-V Serverliste" 3.0
+; Ab 3.0 ohne Hintergrund-Wächter: Der Autostart-Eintrag früherer Versionen wird entfernt.
+; Optional wird die Testversion "Hyper-V Serverliste Beta" deinstalliert (ihre Einstellungen
+; übernimmt das Programm beim ersten Start je Benutzer).
 ; Installiert für alle Benutzer nach "C:\Program Files" (Administratorrechte nötig).
 ; Das Programm selbst läuft danach als normaler Benutzer, denn die Serverliste
 ; des Hyper-V-Managers gehört zum jeweils angemeldeten Benutzer.
@@ -10,11 +13,12 @@ Unicode true
 
 !define APPNAME   "Hyper-V Serverliste"
 !define APPEXE    "Hyper-V Serverliste.exe"
-!define VERSION   "2.14.0.0"
-!define VERSHORT  "2.14"   ; steht im Dateinamen des Setups
+!define VERSION   "3.0.0.0"
+!define VERSHORT  "3.0"    ; steht im Dateinamen des Setups
 !define PUBLISHER "kulmi84"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\HyperVServerliste"
 !define RUNKEY    "Software\Microsoft\Windows\CurrentVersion\Run"
+!define BETAKEY   "Software\Microsoft\Windows\CurrentVersion\Uninstall\HyperVServerlisteBeta"
 
 Name "${APPNAME}"
 OutFile "Hyper-V Serverliste Setup ${VERSHORT}.exe"
@@ -35,6 +39,7 @@ VIAddVersionKey /LANG=1031 "LegalCopyright"  "${PUBLISHER}"
 !define MUI_UNICON "app.ico"
 !define MUI_ABORTWARNING
 !define MUI_COMPONENTSPAGE_NODESC
+!define MUI_WELCOMEPAGE_TEXT "Dieses Setup installiert ${APPNAME} ${VERSHORT} für alle Benutzer.$\r$\n$\r$\nNeu in 3.0: kein Hintergrund-Wächter mehr. Der Hyper-V-Manager bekommt die Serverliste, wenn du ihn über den Button $\"Hyper-V-Manager$\" startest. Standby-Erkennung je Server, gemerkte VMs, Gruppe $\"Laufende VMs$\".$\r$\n$\r$\nEinstellungen einer installierten Testversion (Beta) werden beim ersten Start übernommen."
 
 ; Kein "Jetzt starten": Das Setup läuft mit Administratorrechten, das Programm
 ; muss aber als normaler Benutzer laufen.
@@ -104,7 +109,7 @@ Section "${APPNAME} (Programm)" SecMain
   SectionIn RO
   Call RemoveOldPerUserInstall
 
-  ; Laufendes Programm (auch die Hintergrundprüfung seit 2.10) beenden, damit die Datei ersetzt werden kann
+  ; Laufendes Programm (auch den Hintergrund-Wächter von 2.10–2.14) beenden, damit die Datei ersetzt werden kann
   nsExec::Exec 'taskkill /F /IM "${APPEXE}"'
   Sleep 500
 
@@ -129,8 +134,8 @@ Section "${APPNAME} (Programm)" SecMain
   CreateShortCut "$SMPROGRAMS\${APPNAME}\Manual (English).lnk" "$INSTDIR\README-en.txt"
   CreateShortCut "$SMPROGRAMS\${APPNAME}\Protokoll.lnk" "$INSTDIR\${APPEXE}" "/log" "$INSTDIR\${APPEXE}" 0
 
-  ; Bei jeder Anmeldung: Serverliste abgleichen und im Hintergrund beobachten (erreichbare Server)
-  WriteRegStr HKLM "${RUNKEY}" "HyperVServerliste" '"$INSTDIR\${APPEXE}" /repair'
+  ; 3.0: kein Hintergrund-Wächter mehr – Autostart früherer Versionen entfernen
+  DeleteRegValue HKLM "${RUNKEY}" "HyperVServerliste"
 
   ; Eintrag unter "Apps & Features"
   WriteRegStr   HKLM "${UNINSTKEY}" "DisplayName"     "${APPNAME}"
@@ -143,6 +148,22 @@ Section "${APPNAME} (Programm)" SecMain
   WriteRegDWORD HKLM "${UNINSTKEY}" "NoModify" 1
   WriteRegDWORD HKLM "${UNINSTKEY}" "NoRepair" 1
   WriteRegDWORD HKLM "${UNINSTKEY}" "EstimatedSize" 60
+SectionEnd
+
+Section "Testversion (Beta) entfernen, falls installiert" SecBeta
+  ; Einstellungen der Beta bleiben im Benutzerprofil und werden beim ersten Start übernommen
+  ReadRegStr $1 HKLM "${BETAKEY}" "InstallLocation"
+  ${If} $1 != ""
+    nsExec::Exec 'taskkill /F /IM "Hyper-V Serverliste Beta.exe"'
+    Sleep 500
+    ${If} ${FileExists} "$1\Deinstallieren.exe"
+      ExecWait '"$1\Deinstallieren.exe" /S _?=$1'
+      Delete "$1\Deinstallieren.exe"
+      RMDir "$1"
+    ${EndIf}
+    DeleteRegKey HKLM "${BETAKEY}"
+    DetailPrint "Testversion (Beta) entfernt: $1"
+  ${EndIf}
 SectionEnd
 
 Section "Desktop-Verknüpfung (alle Benutzer)" SecDesktop

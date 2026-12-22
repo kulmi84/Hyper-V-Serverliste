@@ -1,12 +1,12 @@
 # Hyper-V Serverliste
 
-Hält Hyper-V-Server **dauerhaft im Hyper-V-Manager**, auch Server, die beim Start gerade **offline** sind,
-und zeigt alle Server und VMs mit Status auf einen Blick.
+Zeigt alle Hyper-V-Server und ihre VMs **mit Status auf einen Blick** und startet den Hyper-V-Manager mit den
+Servern, die gerade erreichbar sind. Server dürfen dabei **schlafen**: Die Online-Prüfung per Ping weckt sie nicht.
 
-*English: Keeps Hyper-V hosts permanently in the Hyper-V Manager server list (even hosts that are offline at
-startup), shows all hosts and VMs with state, CPU, memory and uptime, Wake-on-LAN, start/stop/connect VMs.
-Windows 10/11. The app is available in English and German (detected automatically from the Windows display
-language, switchable in the settings). English manual: [`Serverliste/README-en.txt`](Serverliste/README-en.txt).*
+*English: Shows all Hyper-V hosts and VMs with state, CPU, memory and uptime, starts Hyper-V Manager with the
+reachable hosts, Wake-on-LAN, start/stop/save/connect VMs, standby detection per host (ping check that does not
+wake sleeping hosts). Windows 10/11. The app is available in English and German (detected automatically from the
+Windows display language, switchable in the settings). English manual: [`Serverliste/README-en.txt`](Serverliste/README-en.txt).*
 
 Das Repository enthält zwei Programme:
 
@@ -19,12 +19,13 @@ Das Repository enthält zwei Programme:
 
 ## Serverliste
 
-Aktuelle Version: **2.14** · Deutsch und Englisch / German and English
+Aktuelle Version: **3.0** · Deutsch und Englisch / German and English
 
 <p align="center">
   <img src="docs/10-serverliste-dunkel.png" alt="Serverliste, dunkles Design" width="340">
   <img src="docs/11-serverliste-hell.png" alt="Serverliste, helles Design" width="340">
 </p>
+<p align="center"><sub>Abbildungen: Version 2.14 (nachgebaut)</sub></p>
 
 ### Installation
 
@@ -38,45 +39,70 @@ Bei der SmartScreen-Warnung: **Weitere Informationen → Trotzdem ausführen**.
 Ohne Installation geht auch die einzelne Datei
 [`Serverliste/Hyper-V Serverliste.exe`](Serverliste/Hyper-V%20Serverliste.exe) (.NET Framework 4.5+, in Windows 10/11 enthalten).
 
-### Wie es den Hyper-V-Manager zuverlässig macht
+### Neu in 3.0
+
+- **Kein Hintergrund-Wächter mehr.** Bis 2.14 lief das Programm ab der Anmeldung unsichtbar mit und schrieb
+  laufend in die Liste des Hyper-V-Managers. Das Setup entfernt diesen Autostart.
+- **Eigene Serverliste.** Der Hyper-V-Manager bekommt die erreichbaren Server, wenn du ihn über den Button
+  **Hyper-V-Manager** startest. Öffnest du ihn direkt über das Startmenü, bleibt seine eigene Liste unangetastet.
+  Beim ersten Start wird sie einmal auf den Windows-Standard zurückgesetzt.
+- **Standby-Erkennung je Server**, damit Server in den Energiesparmodus gehen können (siehe unten).
+- **VMs merken:** Die zuletzt bekannten VMs bleiben auch nach einem Neustart sichtbar (grau), solange der Server
+  nicht erreichbar ist. Offline-Server sind eingeklappt.
+- Optional eine Gruppe **„Laufende VMs“** ganz oben, mit Servername und „läuft seit …“.
+- **VM speichern** per Rechtsklick, wie im Hyper-V-Manager.
+- Schnellerer Start, kein weißes Aufblitzen, schmaler neutraler Scrollbalken.
+
+### Wie es mit dem Hyper-V-Manager zusammenarbeitet
 
 Der Hyper-V-Manager speichert seine Server in
 `%APPDATA%\Microsoft\Windows\Hyper-V\Client\1.0\virtmgmt.VMBrowser.config` (`BrowserComputerNames`).
-Ist ein Server beim Start aus, wirft er ihn beim Schließen aus der Liste. Er kommt nie von selbst zurück.
+Ist ein Server beim Start aus, wartet er („Auf Fertigstellen der Snap-Ins wird gewartet …“) und wirft ihn beim
+Schließen aus der Liste.
 
 - Die **vollständige Liste** steht in einer eigenen Hauptliste
   (`%LOCALAPPDATA%\Hyper-V Serverliste\Server.txt`). Ausgeschaltete Server bleiben dort immer erhalten.
-- Der Hyper-V-Manager bekommt **nur die Server, die gerade erreichbar sind** (WinRM, Port 5985).
-  So wartet er beim Start und Schließen nicht auf ausgeschaltete Server
-  („Auf Fertigstellen der Snap-Ins wird gewartet …“ kommt nicht mehr).
-- Ab der **Windows-Anmeldung** prüft das Programm unsichtbar alle 20 Sekunden, welche Server erreichbar sind,
-  und passt die Liste an, sobald der Hyper-V-Manager geschlossen ist. Kommt ein Server hoch, steht er beim
-  nächsten Öffnen wieder im Hyper-V-Manager – egal ob über das Startmenü oder über das Programm.
-- Server, die du **direkt im Hyper-V-Manager** hinzufügst, werden in die Hauptliste übernommen.
-- Kein Schreibschutz mehr (frühere Versionen haben die Datei schreibgeschützt; das wird automatisch entfernt).
+- Startest du den Hyper-V-Manager über den Button **Hyper-V-Manager**, bekommt er **nur die Server, die gerade
+  erreichbar sind**. So wartet er nicht auf ausgeschaltete Server.
+- Öffnest du den Hyper-V-Manager **direkt**, arbeitet er mit seiner eigenen Liste im Windows-Standard
+  (mit diesem PC) und merkt sich selbst, was du dort hinzufügst.
+
+### Standby-Erkennung
+
+Rechtsklick auf einen Server → **Standby-Erkennung** (an/aus, je Server):
+
+- **Aus (Standard):** wie bis 2.14. Online-Prüfung alle 20 Sekunden über Port 5985, die VMs werden dauerhaft
+  jede Sekunde abgefragt.
+- **An:** Online-Prüfung per **Ping**. Ein Ping weckt einen schlafenden Windows-Rechner nicht, er antwortet dann
+  einfach nicht. Läuft keine VM, wird der Server nicht weiter abgefragt und kann schlafen. Wieder abgefragt wird er
+  bei einer VM-Aktion, beim Verbinden, mit Rechtsklick → *Aktualisieren* oder F5. Nicht erreichbar heißt dann
+  **„Offline/Standby“**, wenn der Server in dieser Sitzung schon online war.
+- Der Server muss auf Ping antworten:
+  `Get-NetFirewallRule -Name "FPS-ICMP4-ERQ-In*" | Enable-NetFirewallRule` (auf dem Server, als Administrator).
+- Verbindungsversuche wie **RDP** wecken einen schlafenden Rechner weiterhin, wenn bei seiner Netzwerkkarte
+  „Wake on pattern match“ an ist. Beim Programmstart prüft das Programm wie bis 2.14 auch über den Port
+  (darf wecken), danach nur noch per Ping.
 
 ### Funktionen
 
 **Hauptfenster**
 
 - Alle Server mit **Online/Offline**, darunter ihre **VMs** mit Status, **CPU**, **Arbeitsspeicher** und
-  **Betriebszeit** – jede Sekunde aktualisiert wie im Hyper-V-Manager.
+  **Betriebszeit** – jede Sekunde aktualisiert, solange VMs laufen.
 - Server auf- und zuklappen; laufende VMs zweizeilig, ausgeschaltete VMs flach, damit viel auf den Schirm passt.
 - **Doppelklick auf eine VM** öffnet die Verbindung (wie „Verbinden“ im Hyper-V-Manager).
-- Button **Hyper-V-Manager** öffnet den Manager mit der abgeglichenen Liste.
 - **Windows-11-Design**, dunkel als Standard, hell per Klick. Fenstergröße und -position werden gemerkt.
 
 **Rechtsklick auf einen Server**
 
 - **Aufwecken** per Wake-on-LAN (an alle Netzwerkkarten des Servers; MAC-Adressen werden automatisch gelernt).
-- **Neu starten** und **Herunterfahren** des ganzen Servers (mit Rückfrage; zeigt, wie viele VMs noch laufen).
-- **MAC-Adresse eintragen/ändern**. Mit der Maus über der MAC-Zeile erscheinen alle MAC-Adressen.
-- **Anzeigename ändern** – z. B. ein Name für einen Server, der als IP-Adresse eingetragen ist.
-  Die echte IP bzw. der echte Name steht klein dahinter.
+- **Aktualisieren**, **Neu starten** und **Herunterfahren** des ganzen Servers (mit Rückfrage).
+- **Standby-Erkennung** an/aus.
+- **MAC-Adresse** und **Anzeigename** ändern – z. B. ein Name für einen Server, der als IP-Adresse eingetragen ist.
 
 **Rechtsklick auf eine VM**
 
-- **Verbinden**, **Starten**, **Herunterfahren**, **Neu starten** (mit Rückfrage).
+- **Verbinden**, **Starten**, **Herunterfahren**, **Neu starten** (mit Rückfrage), **Speichern**.
   Alles Weitere (Einstellungen, Prüfpunkte …) bleibt im Hyper-V-Manager.
 
 <p align="center">
@@ -87,12 +113,12 @@ Ist ein Server beim Start aus, wirft er ihn beim Schließen aus der Liste. Er ko
 **Einstellungen** (Zahnrad oben rechts)
 
 - Server hinzufügen, entfernen, sortieren, Anzeigenamen und MAC-Adressen pflegen.
-- Einzelne **VMs ausblenden**, **breite Ansicht** mit allen Spalten.
+- Einzelne **VMs ausblenden**, **breite Ansicht**, **VMs merken**, **Laufende VMs oben**.
 - **Sprache**: Automatisch (nach der Windows-Anzeigesprache), Deutsch oder English.
-- **Einstellungen sichern/wiederherstellen** (Datei `*.hvsl` mit Serverliste, MAC-Adressen,
-  Anzeigenamen, ausgeblendeten VMs, Design), z. B. für einen anderen PC.
+- **Einstellungen sichern/wiederherstellen** (Datei `*.hvsl`), z. B. für einen anderen PC.
 - **Server ohne Domäne einrichten**: startet das [PowerShell-Tool](#powershell-tool-server-ohne-domäne)
-  direkt aus dem Programm (es steckt in der Programmdatei, keine eigene Datei nötig).
+  direkt aus dem Programm.
+- **Hyper-V-Manager auf Windows-Standard** zurücksetzen (Spalten und Fensteraufteilung bleiben erhalten).
 - **Protokoll** und Link zu diesem Repository mit Versionsnummer.
 
 <p align="center">
@@ -113,21 +139,20 @@ Passwort erfüllt, die Richtlinie auf dem Server kurz lockern (`net accounts /mi
 - Windows 10/11, .NET Framework 4.5 oder neuer
 - Hyper-V-Verwaltungstools auf dem PC
 - WinRM (Port 5985) auf den Servern erreichbar, dein Konto in **Hyper-V-Administratoren** auf dem Server
-  (für Server herunterfahren/neu starten: Administrator)
+  (für Server herunterfahren/neu starten: Administrator); für die Standby-Erkennung Ping freigegeben
 
 ### Dateien
 
 | Datei | Inhalt |
 |---|---|
-| `Serverliste/Hyper-V Serverliste Setup.exe` | Setup (alle Benutzer, Startmenü, Abgleich bei der Anmeldung) |
+| `Serverliste/Hyper-V Serverliste Setup.exe` | Setup (alle Benutzer, Startmenü, Desktop-Verknüpfung) |
 | `Serverliste/Hyper-V Serverliste.exe` | Programm allein |
 | `Serverliste/HyperVServerliste.cs` | Quellcode (C#, WinForms) |
 | `Serverliste/setup.nsi` | Bauskript für das Setup (NSIS) |
 | `Serverliste/README.txt` | Ausführliche Anleitung (auch im Startmenü) |
 | `Serverliste/README-en.txt` | English manual |
 
-Schalter: `/start` (abgleichen und Hyper-V-Manager öffnen), `/repair` (abgleichen und im Hintergrund
-beobachten, wird bei der Anmeldung gestartet), `/log` (Protokoll öffnen).
+Schalter: `/start` (Hyper-V-Manager mit den erreichbaren Servern öffnen), `/log` (Protokoll öffnen).
 
 ---
 

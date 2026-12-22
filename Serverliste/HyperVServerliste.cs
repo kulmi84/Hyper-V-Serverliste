@@ -1,13 +1,17 @@
-// Hyper-V Serverliste
-// Pflegt die Serverliste des Hyper-V-Managers (BrowserComputerNames in virtmgmt.VMBrowser.config)
+﻿// Hyper-V Serverliste 3.0
+// Zeigt alle Hyper-V-Server und ihre VMs mit Status, CPU, Arbeitsspeicher und Betriebszeit und
+// übergibt dem Hyper-V-Manager beim Start über den Button "Hyper-V-Manager" die erreichbaren Server.
 //
-// Ab 2.10 ohne Schreibschutz: Die vollständige Liste steht als Hauptliste in
-// %LOCALAPPDATA%\Hyper-V Serverliste\Server.txt. Der Hyper-V-Manager bekommt nur die Server,
-// die gerade erreichbar sind (ausgeschaltete Server lassen ihn sonst beim Start und Schließen warten).
-// Server, die im Hyper-V-Manager hinzugefügt wurden, werden in die Hauptliste übernommen.
-//   Hyper-V Serverliste.exe /start    Liste abgleichen, Hyper-V-Manager starten
-//   Hyper-V Serverliste.exe /repair   Liste abgleichen und im Hintergrund weiter beobachten (Anmeldung)
+// - Eigene Serverliste: %LOCALAPPDATA%\Hyper-V Serverliste\Server.txt. Die Liste des Hyper-V-Managers
+//   (BrowserComputerNames in virtmgmt.VMBrowser.config) wird nur beim Start über den Button beschrieben,
+//   beim direkten Aufruf des Managers bleibt sie unangetastet (einmalig auf Windows-Standard zurückgesetzt).
+// - Kein Hintergrund-Wächter mehr (bis 2.14: /repair bei der Anmeldung).
+// - Standby-Erkennung je Server: Online-Prüfung per Ping (weckt nicht), ruhende Server werden nicht abgefragt.
+//   Ohne Standby-Erkennung wie bis 2.14: Port 5985, VMs dauerhaft live.
+//   Hyper-V Serverliste.exe /start    Hyper-V-Manager mit den erreichbaren Servern starten
+//   Hyper-V Serverliste.exe /log      Protokoll öffnen
 // Protokoll: %LOCALAPPDATA%\Hyper-V Serverliste\Protokoll.txt
+// Die Versionen 2.15–2.32 waren Testversionen ("Beta"); deren Kommentare im Code tragen noch die Beta-Nummer.
 
 using System;
 using System.Collections.Generic;
@@ -26,14 +30,16 @@ using System.Xml;
 
 [assembly: AssemblyTitle("Hyper-V Serverliste")]
 [assembly: AssemblyProduct("Hyper-V Serverliste")]
-[assembly: AssemblyDescription("Serverliste des Hyper-V-Managers pflegen und schreibschützen")]
-[assembly: AssemblyVersion("2.14.0.0")]
-[assembly: AssemblyFileVersion("2.14.0.0")]
+[assembly: AssemblyDescription("Hyper-V-Server und VMs im Blick, Serverliste des Hyper-V-Managers")]
+[assembly: AssemblyVersion("3.0.0.0")]
+[assembly: AssemblyFileVersion("3.0.0.0")]
 
 namespace HyperVServerliste
 {
     static class Program
     {
+        public const string Edition = "";   // erscheint im Fenstertitel (leer = normale Version)
+
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         static extern bool SetProcessDPIAware();
 
@@ -41,6 +47,7 @@ namespace HyperVServerliste
         static void Main(string[] args)
         {
             string mode = args.Length > 0 ? args[0].Trim().TrimStart('/', '-').ToLowerInvariant() : "";
+            try { Repair.ImportFromBeta(); } catch { }
             try { Lang.Init(); } catch { }
 
             // Store-Version (MSIX): Die Startaufgabe startet "HyperVServerlisteRepair.exe" ohne Schalter
@@ -54,11 +61,8 @@ namespace HyperVServerliste
                 catch { }
             }
 
-            if (mode == "repair")
-            {
-                Repair.Watch();
-                return;
-            }
+            // 3.0: kein Hintergrund-Wächter mehr (alter Autostart-Eintrag "/repair" beendet sich sofort)
+            if (mode == "repair") return;
 
             if (mode == "log")
             {
@@ -75,6 +79,8 @@ namespace HyperVServerliste
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
+            try { Config.ResetOnce(); } catch { }
+
             if (mode == "start")
             {
                 Starter.StartManager();
@@ -90,8 +96,29 @@ namespace HyperVServerliste
     {
         public static string Dir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Hyper-V Serverliste");
+        public static string BetaDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Hyper-V Serverliste Beta");
         public static string MasterPath = Path.Combine(Dir, "Server.txt");
         public static string LogPath = Path.Combine(Dir, "Protokoll.txt");
+
+        // 3.0: Wer die Testversion (Beta 2.15–2.32) benutzt hat, bekommt beim ersten Start einmalig
+        // deren Einstellungen (Serverliste, MACs, Anzeigenamen, Standby-Erkennung, gemerkte VMs …).
+        // Die Einstellungen der Beta sind neuer als die der 2.14. Danach ist der Beta-Ordner unbeteiligt.
+        public static void ImportFromBeta()
+        {
+            string marker = Path.Combine(Dir, "Aus Beta übernommen.txt");
+            if (!Directory.Exists(BetaDir) || File.Exists(marker)) return;
+            Directory.CreateDirectory(Dir);
+            List<string> copied = new List<string>();
+            foreach (string src in Directory.GetFiles(BetaDir))
+            {
+                string name = Path.GetFileName(src);
+                if (name.Equals("Protokoll.txt", StringComparison.OrdinalIgnoreCase)) continue;
+                try { File.Copy(src, Path.Combine(Dir, name), true); copied.Add(name); } catch { }
+            }
+            try { File.WriteAllText(marker, "Einstellungen aus " + BetaDir + " übernommen am " + DateTime.Now.ToString("yyyy-MM-dd HH:mm") + "\r\n", Encoding.UTF8); } catch { }
+            Log("3.0: aus der Beta übernommen: " + (copied.Count == 0 ? "(nichts)" : string.Join(", ", copied.ToArray())));
+        }
 
         public static void Log(string text)
         {
@@ -172,12 +199,12 @@ namespace HyperVServerliste
             {
                 string name = s;
                 if (Hv.IsLocal(name)) { on.Add(name); continue; }
-                Thread t = new Thread(delegate () { if (Starter.IsReachable(name, 1500)) lock (on) on.Add(name); });
+                Thread t = new Thread(delegate () { if (Starter.IsOnline(name, false)) lock (on) on.Add(name); });
                 t.IsBackground = true;
                 t.Start();
                 threads.Add(t);
             }
-            foreach (Thread t in threads) t.Join(2500);
+            foreach (Thread t in threads) t.Join(5000);
             lock (on) return new HashSet<string>(on, StringComparer.OrdinalIgnoreCase);
         }
 
@@ -335,6 +362,97 @@ namespace HyperVServerliste
             catch { return false; }
         }
 
+        // 2.22 Beta: Online-Prüfung per Ping. Windows wird von Ping nicht geweckt (nur von TCP-Verbindungs-
+        // versuchen wie RDP oder der Port-Prüfung). Ein schlafender Rechner antwortet nicht = offline.
+        public static bool Ping(string host, int timeoutMs)
+        {
+            try
+            {
+                using (System.Net.NetworkInformation.Ping p = new System.Net.NetworkInformation.Ping())
+                {
+                    for (int i = 0; i < 2; i++)
+                    {
+                        System.Net.NetworkInformation.PingReply r = p.Send(host, timeoutMs);
+                        if (r != null && r.Status == System.Net.NetworkInformation.IPStatus.Success) return true;
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        // Je Server gemerkt, ob er auf Ping antwortet (Ping.txt: SERVER=1 oder 0)
+        static Dictionary<string, bool> pingKnown;
+        static string PingPath { get { return Path.Combine(Repair.Dir, "Ping.txt"); } }
+
+        public static bool? PingKnown(string server)
+        {
+            lock (typeof(Starter))
+            {
+                if (pingKnown == null)
+                {
+                    pingKnown = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+                    try
+                    {
+                        if (File.Exists(PingPath))
+                            foreach (string l in File.ReadAllLines(PingPath, Encoding.UTF8))
+                            {
+                                int i = l.IndexOf('=');
+                                if (i > 0 && !l.StartsWith("#")) pingKnown[l.Substring(0, i).Trim()] = l.Substring(i + 1).Trim() == "1";
+                            }
+                    }
+                    catch { }
+                }
+                bool v;
+                return pingKnown.TryGetValue(server, out v) ? (bool?)v : null;
+            }
+        }
+
+        public static void SetPingKnown(string server, bool ok)
+        {
+            lock (typeof(Starter))
+            {
+                bool? old = PingKnown(server);
+                if (old.HasValue && old.Value == ok) return;
+                pingKnown[server] = ok;
+                try
+                {
+                    Directory.CreateDirectory(Repair.Dir);
+                    List<string> lines = new List<string>();
+                    lines.Add("# Antwortet der Server auf Ping? 1 = ja (Online-Prüfung per Ping, weckt nicht), 0 = nein (Port-Prüfung, kann wecken)");
+                    foreach (KeyValuePair<string, bool> kv in pingKnown.OrderBy(k => k.Key)) lines.Add(kv.Key + "=" + (kv.Value ? "1" : "0"));
+                    File.WriteAllLines(PingPath, lines.ToArray(), Encoding.UTF8);
+                }
+                catch { }
+            }
+            Repair.Log(server + (ok ? Lang.T(": antwortet auf Ping, Online-Prüfung per Ping (weckt nicht)", ": answers ping, online check by ping (does not wake)")
+                                    : Lang.T(": antwortet nicht auf Ping (Firewall?), Online-Prüfung per Port 5985 (kann wecken)", ": does not answer ping (firewall?), online check by port 5985 (may wake)")));
+        }
+
+        // Online? manual = vom Benutzer angestoßen (dann wird ein "kein Ping" neu geprüft)
+        public static bool IsOnline(string host, bool manual) { return IsOnline(host, manual, false); }
+
+        // allowWake = true (2.26, nur beim Programmstart wie in 2.14): nach Ping auch Port 5985 prüfen,
+        // auch wenn das einen schlafenden Rechner weckt
+        public static bool IsOnline(string host, bool manual, bool allowWake)
+        {
+            bool? known = PingKnown(host);
+            if (allowWake)
+            {
+                if (Ping(host, 1000)) { SetPingKnown(host, true); return true; }
+                bool port = IsReachable(host, 2000);
+                if (port && known != true) SetPingKnown(host, false);
+                return port;
+            }
+            if (known == true) return Ping(host, 1000);           // bekannt: nur Ping, weckt nie
+            if (known == false && !manual) return IsReachable(host, 2000);
+            // unbekannt oder manuell nach "kein Ping": erst Ping, dann Port
+            if (Ping(host, 1000)) { SetPingKnown(host, true); return true; }
+            bool tcp = IsReachable(host, 2000);
+            if (tcp) SetPingKnown(host, false);
+            return tcp;
+        }
+
         public static List<string> Servers()
         {
             List<string> master = null;
@@ -347,7 +465,14 @@ namespace HyperVServerliste
         // (parallel, höchstens 1,5 Sekunden) protokolliert, welche Server erreichbar waren.
         public static void StartManager()
         {
-            try { Repair.Run("Start"); } catch (Exception ex) { Repair.Log(Lang.T("Fehler: ", "Error: ") + ex.Message); }
+            if (Repair.ManagerRunning())
+            {
+                MessageBox.Show(Lang.T("Der Hyper-V-Manager ist schon geöffnet.\r\n\r\nBitte schließen und dann erneut über diesen Button starten, damit er die Serverliste bekommt.",
+                                       "Hyper-V Manager is already open.\r\n\r\nPlease close it and start it again with this button so it gets the server list."),
+                    "Hyper-V Serverliste", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            try { Repair.Run("Start", null, false); } catch (Exception ex) { Repair.Log(Lang.T("Fehler: ", "Error: ") + ex.Message); }
             try { Process.Start("virtmgmt.msc"); }
             catch (Exception ex)
             {
@@ -408,6 +533,50 @@ namespace HyperVServerliste
                 setting.AppendChild(valueNode);
             }
             return xml;
+        }
+
+        // 2.16 Beta: Liste des Hyper-V-Managers auf den Windows-Standard zurücksetzen.
+        // Entfernt BrowserComputerNames, FirstTimeRunBrowser und PreviousSelectedServer, damit sich der
+        // Manager beim nächsten Start wie beim ersten Mal verhält (lokaler Computer, falls Hyper-V hier läuft).
+        // Spalten, Fensteraufteilung und Namensvorschläge bleiben erhalten. Vorher wird eine Sicherung angelegt.
+        // Rückgabe: Pfad der Sicherung oder null, wenn es nichts zurückzusetzen gab.
+        public static string ResetToDefault()
+        {
+            if (!Exists) return null;
+            XmlDocument xml = new XmlDocument();
+            xml.Load(FilePath);
+            XmlElement section = xml.DocumentElement.SelectSingleNode(Section) as XmlElement;
+            if (section == null) return null;
+            bool changed = false;
+            foreach (string name in new[] { Setting, "FirstTimeRunBrowser", "PreviousSelectedServer" })
+            {
+                XmlNode n = section.SelectSingleNode("setting[@name='" + name + "']");
+                if (n != null) { section.RemoveChild(n); changed = true; }
+            }
+            if (!changed) return null;
+            SetReadOnly(false);
+            string bak = FilePath + ".vor-standard.bak";
+            File.Copy(FilePath, bak, true);
+            XmlWriterSettings ws = new XmlWriterSettings();
+            ws.Indent = true;
+            ws.Encoding = new UTF8Encoding(false);
+            using (XmlWriter w = XmlWriter.Create(FilePath, ws)) { xml.Save(w); }
+            return bak;
+        }
+
+        // Einmalig pro Benutzer beim ersten Start der 2.18 Beta (wenn der Manager zu ist, sonst beim nächsten Start)
+        public static void ResetOnce()
+        {
+            if (Theme.Get("ManagerStandard", "") == "2.18") return;
+            if (Repair.ManagerRunning()) { Repair.Log(Lang.T("Windows-Standard: Hyper-V-Manager ist offen, nächster Start", "Windows default: Hyper-V Manager is open, next start")); return; }
+            try
+            {
+                string bak = ResetToDefault();
+                Repair.Log(bak == null ? Lang.T("Windows-Standard: Liste des Hyper-V-Managers war schon Standard", "Windows default: Hyper-V Manager list already default")
+                                       : Lang.T("Windows-Standard: Liste des Hyper-V-Managers zurückgesetzt, Sicherung ", "Windows default: Hyper-V Manager list reset, backup ") + bak);
+                Theme.Set("ManagerStandard", "2.18");
+            }
+            catch (Exception ex) { Repair.Log(Lang.T("Windows-Standard fehlgeschlagen: ", "Windows default failed: ") + ex.Message); }
         }
 
         public static List<string> ReadServers()
@@ -858,6 +1027,30 @@ namespace HyperVServerliste
         public bool Running { get { return State == 2; } }
         public bool CanStart { get { return State == 3 || State == 6 || State == 9 || State == 32768 || State == 32769; } }
 
+        // 2.21 Beta: zuletzt ausgelöste Aktion je VM (für den Text während des Übergangs)
+        static readonly Dictionary<string, KeyValuePair<string, DateTime>> lastAction =
+            new Dictionary<string, KeyValuePair<string, DateTime>>(StringComparer.OrdinalIgnoreCase);
+
+        public static void NoteAction(string id, string action)
+        {
+            lock (lastAction) lastAction[id] = new KeyValuePair<string, DateTime>(action, DateTime.UtcNow);
+        }
+
+        string TransitionText()
+        {
+            KeyValuePair<string, DateTime> a;
+            bool known;
+            lock (lastAction) known = Id != null && lastAction.TryGetValue(Id, out a) && (DateTime.UtcNow - a.Value).TotalMinutes < 10;
+            string act = known ? lastAction[Id].Key : "save";   // ohne eigene Aktion meist Speichern (z. B. im Manager)
+            switch (act)
+            {
+                case "start": return Lang.T("Startet", "Starting");
+                case "shutdown": return Lang.T("Wird beendet", "Stopping");
+                case "reboot": return Lang.T("Startet neu", "Restarting");
+                default: return Lang.T("Wird gespeichert", "Saving");
+            }
+        }
+
         public string StateText
         {
             get
@@ -871,9 +1064,13 @@ namespace HyperVServerliste
                     case 4: case 32774: return Lang.T("Wird beendet", "Stopping");
                     case 10: return Lang.T("Startet neu", "Restarting");
                     case 32770: return Lang.T("Startet", "Starting");
-                    case 32773: return Lang.T("Speichert", "Saving");
+                    case 32773: return Lang.T("Wird gespeichert", "Saving");
                     case 32776: return Lang.T("Hält an", "Pausing");
                     case 32777: return Lang.T("Wird fortgesetzt", "Resuming");
+                    case 32780: return Lang.T("Wird gespeichert", "Saving");
+                    case 1: case 32771: case 32772: case 32775: case 32778: case 32779:
+                        // Übergang (Hyper-V meldet "Sonstiges"): nach der zuletzt ausgelösten Aktion benennen
+                        return TransitionText();
                     default: return Lang.T("Status ", "State ") + State;
                 }
             }
@@ -956,8 +1153,31 @@ namespace HyperVServerliste
         {
             string s = server.Trim();
             if (s == "." || s.Equals("localhost", StringComparison.OrdinalIgnoreCase) || s == "127.0.0.1") return true;
+            System.Net.IPAddress ip;
+            if (System.Net.IPAddress.TryParse(s, out ip)) return LocalAddresses().Contains(ip.ToString());
             string first = s.Split('.')[0];
             return first.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase);
+        }
+
+        // Alle IP-Adressen dieses PCs (alle Netzwerkkarten, auch getrennte), 60 s zwischengespeichert
+        static HashSet<string> localIps;
+        static DateTime localIpsAt;
+        static HashSet<string> LocalAddresses()
+        {
+            HashSet<string> set = localIps;
+            if (set != null && (DateTime.UtcNow - localIpsAt).TotalSeconds < 60) return set;
+            set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            set.Add("127.0.0.1"); set.Add("::1");
+            try
+            {
+                foreach (System.Net.NetworkInformation.NetworkInterface ni in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+                    foreach (System.Net.NetworkInformation.UnicastIPAddressInformation a in ni.GetIPProperties().UnicastAddresses)
+                        set.Add(a.Address.ToString());
+            }
+            catch { }
+            localIps = set;
+            localIpsAt = DateTime.UtcNow;
+            return set;
         }
 
         static string Target(string server)
@@ -1115,6 +1335,18 @@ namespace HyperVServerliste
                 "[Console]::Out.WriteLine($r.ReturnValue)";
             string error;
             return CheckResult(Run(script, 60000, out error), error);
+        }
+
+        // VM-Zustand speichern wie "Speichern" im Hyper-V-Manager (RequestStateChange 6 = Offline/gespeichert)
+        public static string Save(string server, string id)
+        {
+            if (!SafeId.IsMatch(id)) return Lang.T("Ungültige VM-Kennung", "Invalid VM ID");
+            string script =
+                "$vm=Get-CimInstance" + Target(server) + " -Namespace root/virtualization/v2 -ClassName Msvm_ComputerSystem -Filter \"Name='" + id + "'\";" +
+                "$r=Invoke-CimMethod -InputObject $vm -MethodName RequestStateChange -Arguments @{RequestedState=[uint16]6};" +
+                "[Console]::Out.WriteLine($r.ReturnValue)";
+            string error;
+            return CheckResult(Run(script, 120000, out error), error);
         }
 
         public static string Shutdown(string server, string id, bool reboot)
@@ -1520,6 +1752,131 @@ namespace HyperVServerliste
     // ======================================================================
     // Ausgeblendete VMs (pro Benutzer)
     // ======================================================================
+    // 2.27 Beta: Standby-Erkennung je Server (Rechtsklick auf den Server). Aus (Standard): wie 2.14 –
+    // Port-Prüfung alle 20 s, VMs werden dauerhaft live abgefragt, offline = "Offline".
+    // An: Online-Prüfung per Ping (weckt nicht), ruhende Server werden nicht abgefragt,
+    // offline nach gelieferter VM-Liste = "Offline/Standby". Gespeichert in "Standby-Erkennung.txt".
+    public static class Standby
+    {
+        static HashSet<string> set;
+        static string PathF { get { return Path.Combine(Repair.Dir, "Standby-Erkennung.txt"); } }
+
+        static HashSet<string> Set()
+        {
+            if (set != null) return set;
+            set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                if (File.Exists(PathF))
+                {
+                    foreach (string l in File.ReadAllLines(PathF, Encoding.UTF8))
+                        if (l.Trim().Length > 0 && !l.StartsWith("#")) set.Add(l.Trim());
+                }
+            }
+            catch { }
+            return set;
+        }
+
+        public static bool On(string server) { return !Hv.IsLocal(server) && Set().Contains(server); }
+
+        public static void Set(string server, bool on)
+        {
+            if (on) Set().Add(server); else Set().Remove(server);
+            try
+            {
+                Directory.CreateDirectory(Repair.Dir);
+                List<string> lines = new List<string>();
+                lines.Add("# Server mit Standby-Erkennung (Ping-Prüfung, ruhende Server werden in Ruhe gelassen)");
+                lines.AddRange(set.OrderBy(x => x));
+                File.WriteAllLines(PathF, lines.ToArray(), Encoding.UTF8);
+            }
+            catch { }
+            Repair.Log(server + (on ? Lang.T(": Standby-Erkennung an", ": standby detection on") : Lang.T(": Standby-Erkennung aus (wie 2.14)", ": standby detection off (like 2.14)")));
+        }
+    }
+
+    // 2.28 Beta: zuletzt bekannte VMs je Server dauerhaft merken (Einstellung "VMs merken", Standard an).
+    // Datei "VM-Listen.txt": SERVER<TAB>ID<TAB>STATUS<TAB>NAME. Nach einem Neustart werden die VMs von
+    // Servern, die (noch) nicht erreichbar sind, grau angezeigt.
+    public static class VmCache
+    {
+        static string PathF { get { return Path.Combine(Repair.Dir, "VM-Listen.txt"); } }
+        static Dictionary<string, string> sig = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        static Dictionary<string, List<VmInfo>> data;
+
+        public static bool Enabled { get { return Theme.Get("VMsMerken", "1") != "0"; } }
+
+        public static Dictionary<string, List<VmInfo>> Load()
+        {
+            if (data != null) return data;
+            data = new Dictionary<string, List<VmInfo>>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                if (File.Exists(PathF))
+                {
+                    foreach (string l in File.ReadAllLines(PathF, Encoding.UTF8))
+                    {
+                        if (l.StartsWith("#")) continue;
+                        string[] p = l.Split('\t');
+                        if (p.Length < 4) continue;
+                        int st;
+                        int.TryParse(p[2], out st);
+                        VmInfo v = new VmInfo();
+                        v.Id = p[1]; v.State = st; v.Name = string.Join("\t", p.Skip(3).ToArray());
+                        List<VmInfo> list;
+                        if (!data.TryGetValue(p[0], out list)) { list = new List<VmInfo>(); data[p[0]] = list; }
+                        list.Add(v);
+                    }
+                }
+            }
+            catch { }
+            foreach (KeyValuePair<string, List<VmInfo>> kv in data) sig[kv.Key] = Sig(kv.Value);
+            return data;
+        }
+
+        // gemerkte VMs als Kopie (grau anzuzeigen), oder null
+        public static List<VmInfo> Copy(string server)
+        {
+            if (!Enabled) return null;
+            List<VmInfo> vms;
+            if (!Load().TryGetValue(server, out vms) || vms.Count == 0) return null;
+            return vms.Select(v => { VmInfo c = new VmInfo(); c.Id = v.Id; c.Name = v.Name; c.State = v.State; return c; }).ToList();
+        }
+
+        static string Sig(List<VmInfo> vms)
+        {
+            return string.Join("|", vms.Select(v => v.Id + ":" + v.State + ":" + v.Name).ToArray());
+        }
+
+        // nur schreiben, wenn sich Namen oder Zustände geändert haben
+        public static void Remember(string server, List<VmInfo> vms)
+        {
+            if (!Enabled || vms == null) return;
+            Load();
+            // 2.29: eine leere Antwort (z. B. beim Hochfahren, Hyper-V-Dienst noch nicht bereit)
+            // überschreibt eine gemerkte Liste nicht
+            List<VmInfo> known;
+            if (vms.Count == 0 && data.TryGetValue(server, out known) && known.Count > 0) return;
+            string ns = Sig(vms);
+            string old;
+            if (sig.TryGetValue(server, out old) && old == ns) return;
+            sig[server] = ns;
+            List<VmInfo> copy = vms.Select(v => { VmInfo c = new VmInfo(); c.Id = v.Id; c.Name = v.Name; c.State = v.State; return c; }).ToList();
+            data[server] = copy;
+            try
+            {
+                Directory.CreateDirectory(Repair.Dir);
+                List<string> lines = new List<string>();
+                lines.Add("# Zuletzt bekannte VMs je Server (SERVER<TAB>ID<TAB>STATUS<TAB>NAME)");
+                foreach (KeyValuePair<string, List<VmInfo>> kv in data.OrderBy(k => k.Key))
+                    foreach (VmInfo v in kv.Value)
+                        lines.Add(kv.Key + "\t" + v.Id + "\t" + v.State + "\t" + (v.Name ?? "").Replace("\r", " ").Replace("\n", " "));
+                File.WriteAllLines(PathF, lines.ToArray(), Encoding.UTF8);
+            }
+            catch { }
+        }
+    }
+
     public static class HiddenVms
     {
         static string PathF { get { return Path.Combine(Repair.Dir, "Ausgeblendete VMs.txt"); } }
@@ -1730,7 +2087,7 @@ namespace HyperVServerliste
             list.MouseClick += (s, e) => { int i = list.IndexFromPoint(e.Location); if (i >= 0) ToggleAt(i); };
             list.KeyDown += (s, e) => { if (e.KeyCode == Keys.Space && list.SelectedIndex >= 0) { ToggleAt(list.SelectedIndex); e.Handled = true; } };
             list.ApplyTheme();
-            card.Controls.Add(list);
+            card.Controls.Add(new ScrollHost(list));
             mid.Controls.Add(card);
 
             Controls.Add(mid);
@@ -2028,7 +2385,14 @@ namespace HyperVServerliste
                 catch { }
             }
             base.WndProc(ref m);
+            // 2.27: eigenen Scrollbalken nachführen (Scrollen, Mausrad, Tasten, Neuzeichnen)
+            if (m.Msg == 0x0115 || m.Msg == 0x020A || m.Msg == 0x0100 || m.Msg == 0x000F || m.Msg == 0x0197 || m.Msg == 0x0005)
+            {
+                if (ScrollChanged != null) ScrollChanged();
+            }
         }
+
+        public event Action ScrollChanged;
 
         public void ApplyTheme()
         {
@@ -2036,6 +2400,166 @@ namespace HyperVServerliste
             ForeColor = Theme.Current.Text;
             Ui.Scrollbar(this);
             Invalidate();
+            if (ScrollChanged != null) ScrollChanged();
+        }
+    }
+
+    // 2.27 Beta: schmaler, neutral grauer Scrollbalken statt des Windows-Scrollbalkens.
+    // Die Liste liegt in diesem Rahmen; ihr eigener Scrollbalken wird rechts abgeschnitten.
+    class ScrollHost : Panel
+    {
+        [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+        [StructLayout(LayoutKind.Sequential)]
+        struct SCROLLINFO { public uint cbSize, fMask; public int nMin, nMax; public uint nPage; public int nPos, nTrackPos; }
+        [DllImport("user32.dll")] static extern bool GetScrollInfo(IntPtr hwnd, int fnBar, ref SCROLLINFO lpsi);
+
+        readonly FluentList list;
+        readonly ThinBar bar;
+        bool layouting;
+
+        public ScrollHost(FluentList l)
+        {
+            list = l;
+            Dock = DockStyle.Fill;
+            Margin = Padding.Empty;
+            list.Dock = DockStyle.None;
+            bar = new ThinBar(this);
+            Controls.Add(list);
+            Controls.Add(bar);
+            bar.BringToFront();
+            Resize += delegate { DoLayout(); };
+            list.ScrollChanged += delegate { DoLayout(); bar.Invalidate(); };
+            list.HandleCreated += delegate { DoLayout(); };
+        }
+
+        bool NativeBar()
+        {
+            try { return list.IsHandleCreated && (GetWindowLong(list.Handle, -16) & 0x00200000) != 0; } catch { return false; }
+        }
+
+        public bool Info(out int min, out int range, out int page, out int pos)
+        {
+            min = range = page = pos = 0;
+            if (!list.IsHandleCreated) return false;
+            SCROLLINFO si = new SCROLLINFO();
+            si.cbSize = (uint)Marshal.SizeOf(typeof(SCROLLINFO));
+            si.fMask = 0x17;                                   // SIF_ALL
+            try { if (!GetScrollInfo(list.Handle, 1, ref si)) return false; } catch { return false; }
+            min = si.nMin;
+            range = si.nMax - si.nMin + 1;
+            page = (int)si.nPage;
+            pos = si.nPos;
+            return page > 0 && page < range;
+        }
+
+        public void ScrollTo(int top)
+        {
+            int min, range, page, pos;
+            if (!Info(out min, out range, out page, out pos)) return;
+            top = Math.Max(min, Math.Min(min + range - page, top));
+            try { if (list.TopIndex != top) list.TopIndex = top; } catch { }
+            bar.Invalidate();
+        }
+
+        public int Top { get { try { return list.TopIndex; } catch { return 0; } } }
+        public Color Back { get { return list.BackColor; } }
+
+        void DoLayout()
+        {
+            if (layouting || Width <= 0) return;
+            layouting = true;
+            try
+            {
+                BackColor = list.BackColor;
+                bar.BackColor = list.BackColor;
+                bool native = NativeBar();
+                int sbw = SystemInformation.VerticalScrollBarWidth;
+                int bw = native ? Theme.S(10) : 0;
+                bar.Visible = native;
+                bar.Bounds = new Rectangle(Width - bw, 0, bw, Height);
+                Rectangle want = new Rectangle(0, 0, Width - bw + (native ? sbw : 0), Height);
+                if (list.Bounds != want) list.Bounds = want;
+            }
+            finally { layouting = false; }
+        }
+
+        class ThinBar : Control
+        {
+            readonly ScrollHost host;
+            bool hover, drag;
+            int dragY, dragTop;
+
+            public ThinBar(ScrollHost h)
+            {
+                host = h;
+                SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+                Cursor = Cursors.Default;
+            }
+
+            bool Thumb(out Rectangle thumb, out int track, out int min, out int range, out int page)
+            {
+                thumb = Rectangle.Empty; track = 0;
+                int pos;
+                if (!host.Info(out min, out range, out page, out pos)) return false;
+                int pad = Theme.S(3);
+                track = Height - 2 * pad;
+                int th = Math.Max(Theme.S(28), track * page / range);
+                if (th > track) th = track;
+                int y = pad + (range - page > 0 ? (track - th) * (pos - min) / (range - page) : 0);
+                int w = (hover || drag) ? Theme.S(6) : Theme.S(4);
+                thumb = new Rectangle((Width - w) / 2, y, w, th);
+                return true;
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                e.Graphics.Clear(host.Back);
+                Rectangle r; int track, min, range, page;
+                if (!Thumb(out r, out track, out min, out range, out page)) return;
+                bool dark = Theme.Current.Dark;
+                // neutral grau, beim Darüberfahren etwas kräftiger
+                Color c = dark ? ((hover || drag) ? Color.FromArgb(140, 140, 140) : Color.FromArgb(95, 95, 95))
+                               : ((hover || drag) ? Color.FromArgb(120, 120, 120) : Color.FromArgb(185, 185, 185));
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                using (GraphicsPath gp = new GraphicsPath())
+                using (SolidBrush b = new SolidBrush(c))
+                {
+                    int d = r.Width;
+                    gp.AddArc(r.X, r.Y, d, d, 180, 180);
+                    gp.AddArc(r.X, r.Bottom - d, d, d, 0, 180);
+                    gp.CloseFigure();
+                    e.Graphics.FillPath(b, gp);
+                }
+            }
+
+            protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+            protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+
+            protected override void OnMouseDown(MouseEventArgs e)
+            {
+                Rectangle r; int track, min, range, page;
+                if (e.Button != MouseButtons.Left || !Thumb(out r, out track, out min, out range, out page)) return;
+                if (e.Y >= r.Top && e.Y <= r.Bottom) { drag = true; dragY = e.Y; dragTop = host.Top; Capture = true; }
+                else host.ScrollTo(host.Top + (e.Y < r.Top ? -page : page));
+                Invalidate();
+            }
+
+            protected override void OnMouseMove(MouseEventArgs e)
+            {
+                if (!drag) return;
+                Rectangle r; int track, min, range, page;
+                if (!Thumb(out r, out track, out min, out range, out page)) return;
+                int free = track - r.Height;
+                if (free <= 0) return;
+                host.ScrollTo(dragTop + (int)Math.Round((e.Y - dragY) * (double)(range - page) / free));
+            }
+
+            protected override void OnMouseUp(MouseEventArgs e) { drag = false; Capture = false; Invalidate(); base.OnMouseUp(e); }
+
+            protected override void OnMouseWheel(MouseEventArgs e)
+            {
+                host.ScrollTo(host.Top - Math.Sign(e.Delta) * 3);
+            }
         }
     }
 
@@ -2044,20 +2568,25 @@ namespace HyperVServerliste
     // ======================================================================
     class MainForm : Form
     {
-        const int RefreshSeconds = 10;
+        // Online-Prüfung: nur Verbindungsversuch auf Port 5985, ohne Anmeldung und ohne PowerShell auf dem Server
+        const int RefreshSeconds = 20;
 
         class Row
         {
             public string Server;
             public VmInfo Vm;      // null = Server-Zeile
             public string Note;    // Hinweiszeile unter einem Server
-            public string Key { get { return Server + "|" + (Vm != null ? Vm.Id : Note != null ? "#" : ""); } }
+            public bool Group;     // 2.30: Kopf der Gruppe "Laufende VMs"
+            public bool InGroup;   // 2.30: VM in der Gruppe "Laufende VMs" (Server = ihr Server)
+            public bool Separator; // 2.31: Trennstrich zwischen der Gruppe und den Servern (gilt als Hinweiszeile)
+            public string Key { get { return Separator ? "@SEP" : (Group ? "@RUN" : InGroup ? "@RUN|" : "") + Server + "|" + (Vm != null ? Vm.Id : Note != null ? "#" : ""); } }
         }
 
         class ServerState
         {
             public bool Checked, Online;
             public List<VmInfo> Vms;
+            public DateTime VmsAt;       // Stand der VM-Liste (bleibt stehen, wenn nicht mehr abgefragt wird)
             public string Mac;           // per ARP ermittelt, solange online
             public List<string> Macs;    // alle Netzwerkkarten (per CIM), einmal je Programmstart
             public string Error;
@@ -2080,6 +2609,16 @@ namespace HyperVServerliste
         List<string> servers = new List<string>();
         Dictionary<string, ServerState> states = new Dictionary<string, ServerState>(StringComparer.OrdinalIgnoreCase);
         HashSet<string> collapsed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // 2.28 Beta: Offline-Server sind eingeklappt, außer du klappst sie per Klick auf
+        HashSet<string> openedOffline = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        bool IsCollapsed(string server)
+        {
+            if (server == GroupKey) return runningCollapsed;
+            ServerState st = StateOf(server);
+            if (!st.Online && !Hv.IsLocal(server)) return !openedOffline.Contains(server);
+            return collapsed.Contains(server);
+        }
         DateTime lastCheck = DateTime.MinValue;
         bool checking, recheck;
         Dictionary<string, string> macs = Wol.Load();
@@ -2098,12 +2637,17 @@ namespace HyperVServerliste
         // Spaltenbreiten (rechts ausgerichtet, wie im Hyper-V-Manager)
         // Breite Ansicht: alle Spalten wie im Hyper-V-Manager; schmale Ansicht: Betriebszeit unter dem Namen
         static bool Wide;
-        static int ColStatus { get { return Theme.S(Wide ? 110 : 80); } }
+        static int ColStatus { get { return Theme.S(Wide ? 124 : 100); } }
         static int ColCpu { get { return Theme.S(Wide ? 100 : 44); } }
         static int ColMem { get { return Theme.S(Wide ? 120 : 62); } }
         static int ColUp { get { return Wide ? Theme.S(100) : 0; } }
         static int PadRight { get { return Theme.S(Wide ? 12 : 8); } }
         static int Indent { get { return Theme.S(24); } }   // Namen beginnen hier
+        // 2.30 Beta: Gruppe "Laufende VMs" oben (Einstellung "Laufende VMs oben", Standard aus)
+        bool runningTop;
+        bool runningCollapsed;
+        int groupCount;
+        const string GroupKey = "\u0001RUN";
 
         // x-Positionen der Spalten für eine gegebene Breite
         static void Columns(int width, out int xStatus, out int xCpu, out int xMem, out int xUp)
@@ -2150,10 +2694,11 @@ namespace HyperVServerliste
             header = new ColumnHeaderBar();
 
             Version v = Assembly.GetExecutingAssembly().GetName().Version;
-            Text = "Hyper-V Serverliste " + v.Major + "." + v.Minor;
+            Text = ("Hyper-V Serverliste " + v.Major + "." + v.Minor + " " + Program.Edition).TrimEnd();
             Font = Theme.UiFont;
             AutoScaleMode = AutoScaleMode.None;
             Wide = Theme.LoadWide();
+            runningTop = Theme.Get("LaufendeOben", "0") == "1";
             ClientSize = new Size(Theme.S(Wide ? 780 : 440), Theme.S(520));
             MinimumSize = new Size(Theme.S(Wide ? 640 : 380), Theme.S(320));
             StartPosition = FormStartPosition.CenterScreen;
@@ -2211,9 +2756,9 @@ namespace HyperVServerliste
                 b.Margin = new Padding(Theme.S(2), 0, 0, 0);
                 tools.Controls.Add(b);
             }
-            tips.SetToolTip(btnRefresh, Lang.T("Aktualisieren (F5)", "Refresh (F5)"));
+            tips.SetToolTip(btnRefresh, Lang.T("Alle Server aktualisieren (F5)", "Refresh all servers (F5)"));
             tips.SetToolTip(btnSettings, Lang.T("Einstellungen", "Settings"));
-            btnRefresh.Click += delegate { CheckNow(); };
+            btnRefresh.Click += delegate { RefreshAll(); };
             btnTheme.Click += delegate { ToggleTheme(); };
             btnSettings.Click += delegate { OpenSettings(); };
             head.Controls.Add(tools, 1, 0);
@@ -2233,7 +2778,7 @@ namespace HyperVServerliste
             list.MouseDown += ListMouseDown;
             list.MouseDoubleClick += ListDoubleClick;
             list.KeyDown += ListKeyDown;
-            card.Controls.Add(list);
+            card.Controls.Add(new ScrollHost(list));
             card.Controls.Add(header);
             root.Controls.Add(card, 0, 1);
 
@@ -2257,9 +2802,9 @@ namespace HyperVServerliste
             foot.Margin = new Padding(0, Theme.S(6), 0, 0);
             root.Controls.Add(foot, 0, 2);
 
-            KeyDown += (s, e) => { if (e.KeyCode == Keys.F5) { CheckNow(); e.Handled = true; } };
+            KeyDown += (s, e) => { if (e.KeyCode == Keys.F5) { RefreshAll(); e.Handled = true; } };
             timer.Interval = RefreshSeconds * 1000;
-            timer.Tick += delegate { CheckNow(); };
+            timer.Tick += delegate { if (!checking) autoCheck = true; CheckNow(AutoTargets()); };
 
             ApplyTheme();
             FormClosing += delegate { SaveBounds(Wide); };
@@ -2271,7 +2816,14 @@ namespace HyperVServerliste
                 if (list.Items.Cast<Row>().Any(r => r.Vm != null && r.Vm.Running)) list.Invalidate();
             };
             tick.Start();
-            Shown += delegate { LoadServers(); list.Focus(); CheckNow(); timer.Start(); };
+            // 2.21 Beta: unsichtbar starten und erst einblenden, wenn alles gezeichnet ist (kein weißes Aufblitzen)
+            Opacity = 0;
+            Shown += delegate
+            {
+                try { Refresh(); } catch { }
+                Opacity = 1;
+                LoadServers(); list.Focus(); CheckNow(); timer.Start();
+            };
         }
 
         // ---------- Design ----------
@@ -2323,6 +2875,21 @@ namespace HyperVServerliste
                     Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             foreach (string s in servers) if (!states.ContainsKey(s)) states[s] = new ServerState();
+            // 2.28 Beta: gemerkte VMs anzeigen, solange noch keine aktuelle Liste da ist (grau)
+            if (VmCache.Enabled)
+            {
+                Dictionary<string, List<VmInfo>> cache = VmCache.Load();
+                foreach (string s in servers)
+                {
+                    List<VmInfo> vms;
+                    ServerState st = StateOf(s);
+                    if (st.Vms == null && cache.TryGetValue(s, out vms))
+                    {
+                        st.Vms = vms.Select(v => { VmInfo c = new VmInfo(); c.Id = v.Id; c.Name = v.Name; c.State = v.State; return c; }).ToList();
+                        Freeze(st);
+                    }
+                }
+            }
             Rebuild();
         }
 
@@ -2373,15 +2940,49 @@ namespace HyperVServerliste
         List<Row> BuildRows()
         {
             List<Row> rows = new List<Row>();
+            if (runningTop)
+            {
+                List<Row> run = new List<Row>();
+                foreach (string server in servers)
+                {
+                    ServerState st = StateOf(server);
+                    if (!st.Online || st.Vms == null || !IsLive(server)) continue;
+                    foreach (VmInfo vm in VisibleVms(server, st.Vms).Where(v => v.Running))
+                    {
+                        Row r = new Row();
+                        r.Server = server;
+                        r.Vm = vm;
+                        r.InGroup = true;
+                        run.Add(r);
+                    }
+                }
+                if (run.Count > 0)
+                {
+                    Row g = new Row();
+                    g.Server = GroupKey;
+                    g.Group = true;
+                    g.Note = null;
+                    rows.Add(g);
+                    groupCount = run.Count;
+                    if (!runningCollapsed) rows.AddRange(run.OrderBy(x => x.Vm.Name, StringComparer.CurrentCultureIgnoreCase));
+                    Row sep = new Row();
+                    sep.Server = GroupKey;
+                    sep.Note = "";
+                    sep.Separator = true;
+                    rows.Add(sep);
+                }
+            }
             foreach (string server in servers)
             {
                 Row sr = new Row();
                 sr.Server = server;
                 rows.Add(sr);
                 ServerState st = StateOf(server);
-                if (collapsed.Contains(server) || !st.Online) continue;
+                // Offline: zuletzt bekannte VMs weiter anzeigen (grau), sonst nichts
+                if (IsCollapsed(server) || (!st.Online && st.Vms == null)) continue;
                 if (st.Vms != null)
                 {
+                    if (st.Online && st.Error != null) rows.Add(Note(server, Lang.T("VMs nicht abrufbar: ", "VMs not available: ") + st.Error));
                     List<VmInfo> vis = VisibleVms(server, st.Vms);
                     if (vis.Count == 0) rows.Add(Note(server, st.Vms.Count == 0 ? Lang.T("Keine virtuellen Maschinen", "No virtual machines") : Lang.T("Alle VMs ausgeblendet", "All VMs hidden")));
                     foreach (VmInfo vm in vis)
@@ -2459,12 +3060,16 @@ namespace HyperVServerliste
                 ServerState st = StateOf(s);
                 if (st.Online) on++;
                 List<VmInfo> vis = VisibleVms(s, st.Vms);
-                if (vis != null) { vms += vis.Count; running += vis.Count(x => x.Running); }
+                if (vis != null && st.Online) { vms += vis.Count; running += vis.Count(x => x.Running); }
             }
-            string ro = "";
-            lblStatus.Text = on + Lang.T(" von ", " of ") + servers.Count + Lang.T(" online  ·  ", " online  ·  ") + vms + " VMs, " + running + (running == 1 ? Lang.T(" läuft", " running") : Lang.T(" laufen", " running")) + ro +
-                (lastCheck == DateTime.MinValue ? "" : "  ·  " + lastCheck.ToString("HH:mm"));
-            lblStatus.ForeColor = ro.Length > 0 ? Theme.Current.Offline : Theme.Current.Muted;
+            int live = monitors.Count;
+            string ro = live > 0 ? "  ·  " + live + Lang.T(" live", " live") : "";
+            lblStatus.Text = on + Lang.T(" von ", " of ") + servers.Count + Lang.T(" online  ·  ", " online  ·  ") + vms + " VMs, " + running + (running == 1 ? Lang.T(" läuft", " running") : Lang.T(" laufen", " running")) + ro;   // 2.32: keine Uhrzeit mehr
+            tips.SetToolTip(lblStatus, live > 0
+                ? Lang.T("Live abgefragt (jede Sekunde): ", "Polled live (every second): ") + string.Join(", ", monitors.Keys.ToArray()) +
+                  Lang.T("\r\nAlle anderen Server werden nur auf online/offline geprüft und können schlafen.", "\r\nAll other servers are only checked for online/offline and can sleep.")
+                : Lang.T("Keine VM läuft – kein Server wird live abgefragt, alle können schlafen.", "No VM running – no server is polled live, all can sleep."));
+            lblStatus.ForeColor = Theme.Current.Muted;
         }
 
         // Prüft alle Server (WinRM, Port 5985) und holt die VMs der erreichbaren Server
@@ -2472,23 +3077,125 @@ namespace HyperVServerliste
         const int MonitorMs = 1000;
         Dictionary<string, VmMonitor> monitors = new Dictionary<string, VmMonitor>(StringComparer.OrdinalIgnoreCase);
 
+        // ---------- 2.15 Beta: nur abfragen, solange VMs laufen ----------
+        // Ein Server wird live (jede Sekunde) abgefragt, solange auf ihm eine VM läuft oder gerade
+        // ihren Zustand wechselt. Sind alle VMs aus/gespeichert/angehalten, endet die Abfrage nach
+        // IdleSamples ruhigen Durchläufen; die VMs bleiben mit "Stand hh:mm" stehen. Dann hat der
+        // Server keine WinRM-Sitzung mehr offen und kann in den Energiesparmodus gehen.
+        // Wieder live: beim Online-Werden (Start, Aufwachen), per "Aktualisieren" und bei VM-Aktionen.
+        const int IdleSamples = 3;
+        const int MaxRetries = 3;
+
+        class Poll
+        {
+            public DateTime HoldUntil;   // bis dahin auf jeden Fall weiter abfragen (nach VM-Aktionen)
+            public int Idle;             // ruhige Durchläufe hintereinander
+            public int Retries;          // automatische Wiederholungen nach Fehlern
+        }
+        Dictionary<string, Poll> polls = new Dictionary<string, Poll>(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> wasOnline = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // 2.26 Beta: Server, die in dieser Sitzung ihre VM-Liste geliefert haben (offline = "Offline/Standby").
+        // Nach einem Programmneustart leer, wie in 2.14.
+        HashSet<string> hadVms = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        bool refreshAll;
+
+        Poll PollOf(string server)
+        {
+            Poll p;
+            if (!polls.TryGetValue(server, out p)) { p = new Poll(); polls[server] = p; }
+            return p;
+        }
+
+        bool IsLive(string server) { return monitors.ContainsKey(server); }
+
+        // Aus, gespeichert oder angehalten: nichts ändert sich, keine Abfrage nötig
+        static bool Calm(VmInfo v)
+        {
+            return v.State == 3 || v.State == 6 || v.State == 9 || v.State == 32768 || v.State == 32769;
+        }
+
+        // Werte einer nicht mehr abgefragten Liste leeren (CPU, RAM, Betriebszeit sind dann veraltet)
+        static void Freeze(ServerState st)
+        {
+            if (st.Vms == null) return;
+            foreach (VmInfo v in st.Vms) { v.Cpu = -1; v.MemoryMb = -1; v.UptimeMs = -1; }
+        }
+
+        // Server (wieder) live abfragen; holdSeconds = mindestens so lange
+        void GoLive(string server, int holdSeconds)
+        {
+            if (!StateOf(server).Online) return;
+            Poll p = PollOf(server);
+            p.Idle = 0;
+            DateTime hold = DateTime.Now.AddSeconds(holdSeconds);
+            if (hold > p.HoldUntil) p.HoldUntil = hold;
+            VmMonitor m;
+            if (monitors.TryGetValue(server, out m))
+            {
+                if (m.Running) return;
+                m.Stop();
+                monitors.Remove(server);
+            }
+            StartMonitor(server);
+            UpdateStatus();
+        }
+
+        void StopLive(string server, string reason)
+        {
+            VmMonitor m;
+            if (!monitors.TryGetValue(server, out m)) return;
+            m.Stop();
+            monitors.Remove(server);
+            Freeze(StateOf(server));
+            Repair.Log(server + Lang.T(": Abfrage beendet (", ": polling stopped (") + reason + ")");
+        }
+
+        void RefreshServer(string server)
+        {
+            // erst prüfen, ob er erreichbar ist, dann einmal live abfragen
+            PollOf(server).Retries = 0;
+            forceLive.Add(server);
+            CheckNow(new[] { server });
+            Rebuild();
+        }
+
+        void RefreshAll()
+        {
+            refreshAll = true;
+            CheckNow();
+        }
+
         void SyncMonitors()
         {
             foreach (string srv in monitors.Keys.ToList())
                 if (!servers.Any(x => x.Equals(srv, StringComparison.OrdinalIgnoreCase)) || !StateOf(srv).Online)
-                {
-                    monitors[srv].Stop();
-                    monitors.Remove(srv);
-                    if (!StateOf(srv).Online) { StateOf(srv).Vms = null; StateOf(srv).Error = null; }
-                }
+                    StopLive(srv, Lang.T("offline", "offline"));
+            wasOnline.RemoveWhere(x => !servers.Any(y => y.Equals(x, StringComparison.OrdinalIgnoreCase)));
             foreach (string srv in servers)
             {
-                if (!StateOf(srv).Online) continue;
-                VmMonitor m;
-                if (monitors.TryGetValue(srv, out m) && m.Running) continue;
-                if (m != null) m.Stop();
-                StartMonitor(srv);
+                ServerState st = StateOf(srv);
+                if (!st.Online)
+                {
+                    if (wasOnline.Remove(srv)) Freeze(st);
+                    continue;
+                }
+                bool fresh = wasOnline.Add(srv);              // gerade online geworden (oder Programmstart)
+                if (fresh || refreshAll || forceLive.Remove(srv))
+                {
+                    PollOf(srv).Retries = 0;
+                    GoLive(srv, 0);                           // einmal abfragen; endet von selbst, wenn nichts läuft
+                }
+                else if (!IsLive(srv) && !Standby.On(srv) && st.Error == null)
+                {
+                    GoLive(srv, 0);                           // ohne Standby-Erkennung immer live (wie 2.14)
+                }
+                else if (!IsLive(srv) && st.Error != null && PollOf(srv).Retries < MaxRetries)
+                {
+                    PollOf(srv).Retries++;                    // nach einem Fehler höchstens ein paar Mal neu versuchen
+                    GoLive(srv, 0);
+                }
             }
+            refreshAll = false;
         }
 
         void StartMonitor(string server)
@@ -2504,7 +3211,16 @@ namespace HyperVServerliste
                         if (!monitors.TryGetValue(srv, out cur) || cur != m) return;
                         ServerState st = StateOf(srv);
                         st.Vms = vms;
+                        st.VmsAt = DateTime.Now;
+                        hadVms.Add(srv);
+                        VmCache.Remember(srv, vms);
                         st.Error = null;
+                        Poll p = PollOf(srv);
+                        p.Retries = 0;
+                        // alle VMs zählen, auch ausgeblendete
+                        if (vms.All(Calm)) p.Idle++; else p.Idle = 0;
+                        if (Standby.On(srv) && p.Idle >= IdleSamples && DateTime.Now >= p.HoldUntil)
+                            StopLive(srv, vms.Count == 0 ? Lang.T("keine VMs", "no VMs") : Lang.T("keine VM läuft", "no VM running"));
                         Rebuild();
                     });
                 }
@@ -2520,7 +3236,8 @@ namespace HyperVServerliste
                         if (!monitors.TryGetValue(srv, out cur) || cur != m) return;
                         monitors.Remove(srv);
                         ServerState st = StateOf(srv);
-                        st.Vms = null;
+                        st.Vms = VmCache.Copy(srv);          // 2.29: gemerkte VMs grau statt nichts
+                        if (st.Vms != null) Freeze(st);
                         st.Error = err;
                         Rebuild();
                     });
@@ -2542,33 +3259,127 @@ namespace HyperVServerliste
             monitors.Clear();
         }
 
-        void CheckNow()
+        // 2.20 Beta: Ergebnisse je Server sofort anzeigen (nicht erst, wenn alle Server geprüft sind).
+        // Dieser PC erscheint gleich beim Start, MAC-Adressen werden danach im Hintergrund nachgetragen.
+        void ApplyState(string name, ServerState st)
+        {
+            ServerState prev = StateOf(name);
+            // VM-Liste immer behalten (auch offline, dann grau mit Stand)
+            st.Vms = prev.Vms;
+            st.VmsAt = prev.VmsAt;
+            if (st.Online) st.Error = prev.Error;
+            st.Mac = prev.Mac;
+            bool changed = !prev.Checked || prev.Online != st.Online;
+            if (prev.Online && !st.Online)
+            {
+                openedOffline.Remove(name);
+                if (st.Vms == null || st.Vms.Count == 0)
+                {
+                    List<VmInfo> mem = VmCache.Copy(name);
+                    if (mem != null) { st.Vms = mem; Freeze(st); }
+                }
+            }
+            states[name] = st;
+            if (changed) { SyncMonitors(); Rebuild(); }
+        }
+
+        void ApplyMacs(string name, string mac, List<string> list)
+        {
+            string old;
+            macs.TryGetValue(name, out old);
+            List<string> merged;
+            if (list != null && list.Count > 0)
+            {
+                // alle Karten ersetzen die gespeicherte Liste (dazu die per ARP gefundene)
+                merged = new List<string>(list);
+                if (mac != null && !merged.Contains(mac)) merged.Insert(0, mac);
+                macsLearned.Add(name);
+            }
+            else
+            {
+                merged = Wol.Split(old);
+                if (mac != null && !merged.Contains(mac)) merged.Insert(0, mac);
+            }
+            if (mac != null) StateOf(name).Mac = mac;
+            string joined = Wol.Join(merged);
+            if (joined.Length > 0 && joined != (old ?? ""))
+            {
+                macs[name] = joined;
+                Wol.Save(macs);
+            }
+        }
+
+        // 2.22 Beta: Erreichbare Server ohne laufende VM werden nicht mehr automatisch angesprochen
+        // (auch nicht per Port-Prüfung), damit sie in Ruhe gelassen werden und schlafen können.
+        // Automatisch alle 20 s geprüft werden nur: Offline-Server (wie bisher), live abgefragte Server
+        // (VM läuft oder wechselt den Zustand) und noch nie geprüfte. Alles andere nur auf Anstoß:
+        // Programmstart, F5/Aktualisieren, Rechtsklick "Aktualisieren", VM-Aktion, Verbinden.
+        List<string> AutoTargets()
+        {
+            // 2.23 Beta: ruhende Server (online, keine VM läuft) auch prüfen, wenn sie auf Ping antworten –
+            // Ping weckt nicht, so fällt auf, wenn sie schlafen gehen. Ohne Ping (nur Port-Prüfung) bleiben sie in Ruhe.
+            return servers.Where(x => !Hv.IsLocal(x) && (!Standby.On(x) || !StateOf(x).Checked || !StateOf(x).Online || IsLive(x) || Starter.PingKnown(x) == true)).ToList();
+        }
+
+        HashSet<string> pendingCheck = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        bool pendingAll;
+        HashSet<string> forceLive = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void CheckNow() { CheckNow(null); }
+        bool autoCheck;   // true nur für den 20-s-Takt
+        bool startupCheck = true;
+
+        // only = null: alle Server; sonst nur diese
+        void CheckNow(IEnumerable<string> only)
         {
             if (IsDisposed) return;
-            if (checking) { recheck = true; return; }
-            List<string> list0 = new List<string>(servers);
+            if (checking)
+            {
+                recheck = true;
+                if (only == null) pendingAll = true; else pendingCheck.UnionWith(only);
+                return;
+            }
+            bool manual = !autoCheck;
+            autoCheck = false;
+            bool wake = startupCheck;      // 2.26: erster Durchlauf nach Programmstart wie 2.14 (darf wecken)
+            startupCheck = false;
+            List<string> list0 = only == null ? new List<string>(servers)
+                : servers.Where(x => only.Contains(x, StringComparer.OrdinalIgnoreCase)).ToList();
             HashSet<string> learned = new HashSet<string>(macsLearned, StringComparer.OrdinalIgnoreCase);
-            if (list0.Count == 0) { lastCheck = DateTime.Now; UpdateStatus(); return; }
+            if (list0.Count == 0) { if (only == null) lastCheck = DateTime.Now; UpdateStatus(); return; }
             checking = true;
+
+            // Dieser PC ist immer erreichbar: sofort anzeigen, ohne auf die anderen zu warten
+            foreach (string s in list0)
+                if (Hv.IsLocal(s))
+                {
+                    ServerState st = new ServerState();
+                    st.Checked = true;
+                    st.Online = true;
+                    ApplyState(s, st);
+                }
+
             ThreadPool.QueueUserWorkItem(delegate
             {
-                Dictionary<string, ServerState> result = new Dictionary<string, ServerState>(StringComparer.OrdinalIgnoreCase);
                 List<Thread> threads = new List<Thread>();
                 foreach (string s in list0)
                 {
                     string name = s;
+                    if (Hv.IsLocal(name)) continue;
                     Thread th = new Thread(delegate ()
                     {
                         ServerState st = new ServerState();
                         st.Checked = true;
-                        st.Online = Hv.IsLocal(name) || Starter.IsReachable(name, 2000);
-                        if (st.Online && !Hv.IsLocal(name))
+                        st.Online = Standby.On(name) ? Starter.IsOnline(name, manual, wake)
+                                                     : Starter.IsReachable(name, 2000);     // ohne Standby-Erkennung wie 2.14
+                        try { BeginInvoke((MethodInvoker)delegate { ApplyState(name, st); }); } catch { }
+                        if (st.Online)
                         {
                             // VMs liefert die laufende Abfrage (VmMonitor); hier nur MAC-Adressen lernen
-                            st.Mac = Wol.Learn(name);
-                            if (!learned.Contains(name)) st.Macs = Hv.GetMacs(name);
+                            string mac = Wol.Learn(name);
+                            List<string> all = learned.Contains(name) ? null : Hv.GetMacs(name);
+                            try { BeginInvoke((MethodInvoker)delegate { ApplyMacs(name, mac, all); }); } catch { }
                         }
-                        lock (result) result[name] = st;
                     });
                     th.IsBackground = true;
                     th.Start();
@@ -2579,42 +3390,19 @@ namespace HyperVServerliste
                 {
                     BeginInvoke((MethodInvoker)delegate
                     {
-                        bool macChanged = false;
-                        lock (result)
-                            foreach (KeyValuePair<string, ServerState> kv in result)
-                            {
-                                ServerState prev = StateOf(kv.Key);
-                                if (kv.Value.Online) { kv.Value.Vms = prev.Vms; kv.Value.Error = prev.Error; }
-                                states[kv.Key] = kv.Value;
-                                string old;
-                                macs.TryGetValue(kv.Key, out old);
-                                List<string> merged;
-                                if (kv.Value.Macs != null && kv.Value.Macs.Count > 0)
-                                {
-                                    // alle Karten ersetzen die gespeicherte Liste (dazu die per ARP gefundene)
-                                    merged = new List<string>(kv.Value.Macs);
-                                    if (kv.Value.Mac != null && !merged.Contains(kv.Value.Mac)) merged.Insert(0, kv.Value.Mac);
-                                    macsLearned.Add(kv.Key);
-                                }
-                                else
-                                {
-                                    merged = Wol.Split(old);
-                                    if (kv.Value.Mac != null && !merged.Contains(kv.Value.Mac)) merged.Insert(0, kv.Value.Mac);
-                                }
-                                string joined = Wol.Join(merged);
-                                if (joined.Length > 0 && joined != (old ?? ""))
-                                {
-                                    macs[kv.Key] = joined;
-                                    macChanged = true;
-                                }
-                            }
-                        if (macChanged) Wol.Save(macs);
                         lastCheck = DateTime.Now;
                         checking = false;
                         SyncMonitors();
                         Rebuild();
-                        SyncManagerList();
-                        if (recheck) { recheck = false; CheckNow(); }
+                        // Beta: Liste des Hyper-V-Managers nicht laufend anpassen (nur Button "Hyper-V-Manager")
+                        if (recheck)
+                        {
+                            recheck = false;
+                            List<string> next = pendingAll ? null : pendingCheck.ToList();
+                            pendingAll = false;
+                            pendingCheck.Clear();
+                            CheckNow(next);
+                        }
                     });
                 }
                 catch { }
@@ -2643,11 +3431,26 @@ namespace HyperVServerliste
             Font small = Theme.MetaFont ?? Font;
             int y = r.Y, h = r.Height;
 
+            if (row.Group)
+            {
+                bool gopen = !runningCollapsed;
+                string gch = Theme.IconFont != null ? (gopen ? "\uE70D" : "\uE76C") : (gopen ? "▾" : "▸");
+                TextRenderer.DrawText(g, gch, Theme.IconFont ?? f, new Rectangle(r.X + Theme.S(4), y, Theme.S(14), h),
+                    t.Muted, bgc, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                Font gb = Theme.ListBold ?? f;
+                string gt = Lang.T("Laufende VMs", "Running VMs");
+                int gw = TextRenderer.MeasureText(g, gt, gb, Size.Empty, TextFormatFlags.NoPadding).Width;
+                Ui.Text(g, gt, gb, new Rectangle(r.X + Indent, y, Math.Min(gw + 2, xs - r.X - Indent - Theme.S(4)), h), t.Text, bgc, false);
+                int gx = r.X + Indent + gw + Theme.S(8);
+                if (gx < xs - Theme.S(20)) Ui.Text(g, groupCount.ToString(), small, new Rectangle(gx, y, xs - gx - Theme.S(4), h), t.Muted, bgc, false);
+                return;
+            }
+
             if (row.Vm == null && row.Note == null)
             {
                 // Server-Zeile: Pfeil, Name (fett), Anzahl VMs, Status
                 ServerState st = StateOf(row.Server);
-                bool open = st.Online && !collapsed.Contains(row.Server);
+                bool open = (st.Online || st.Vms != null) && !IsCollapsed(row.Server);
                 string chevron = Theme.IconFont != null ? (open ? "\uE70D" : "\uE76C") : (open ? "▾" : "▸");
                 TextRenderer.DrawText(g, chevron, Theme.IconFont ?? f, new Rectangle(r.X + Theme.S(4), y, Theme.S(14), h),
                     st.Online ? t.Muted : t.Pending, bgc, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
@@ -2663,7 +3466,11 @@ namespace HyperVServerliste
                     {
                         List<VmInfo> vis = VisibleVms(row.Server, st.Vms);
                         int run = vis.Count(x => x.Running);
+                        bool stale = !st.Online || !IsLive(row.Server);
+                        if (stale) run = 0;
                         info += (info.Length > 0 ? "  ·  " : "") + vis.Count + (vis.Count == 1 ? " VM" : " VMs") + (run > 0 ? ", " + run + (run == 1 ? Lang.T(" läuft", " running") : Lang.T(" laufen", " running")) : "");
+                        // nicht live abgefragt: Zeitpunkt der letzten Abfrage
+                        // 2.27: keine Uhrzeit ("Stand hh:mm") mehr
                     }
                     int ix = r.X + Indent + nameW + Theme.S(8);
                     if (ix < xs - Theme.S(20)) Ui.Text(g, info, small, new Rectangle(ix, y, xs - ix - Theme.S(4), h), t.Muted, bgc, false);
@@ -2671,12 +3478,20 @@ namespace HyperVServerliste
                 string state; Color sc;
                 if (!st.Checked) { state = Lang.T("Prüfe ...", "Checking ..."); sc = t.Pending; }
                 else if (st.Online) { state = "Online"; sc = t.Online; }
-                else { state = "Offline"; sc = t.Offline; }
+                else { state = Standby.On(row.Server) && hadVms.Contains(row.Server) ? "Offline/Standby" : "Offline"; sc = t.Offline; }   // 2.26: Standby nur, wenn er in dieser Sitzung seine VM-Liste geliefert hat
                 int d = Theme.S(6);
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 using (SolidBrush b = new SolidBrush(sc)) g.FillEllipse(b, xs + Theme.S(4), y + (h - d) / 2, d, d);
                 g.SmoothingMode = SmoothingMode.None;
                 Ui.Text(g, state, small, new Rectangle(xs + Theme.S(4) + d + Theme.S(5), y, ColStatus - d - Theme.S(9), h), sc, bgc, false);
+                return;
+            }
+
+            if (row.Separator)
+            {
+                int ly = e.Bounds.Y + e.Bounds.Height / 2;
+                using (Pen pen = new Pen(t.CardBorder))
+                    g.DrawLine(pen, e.Bounds.X + Theme.S(8), ly, e.Bounds.Right - Theme.S(8), ly);
                 return;
             }
 
@@ -2686,18 +3501,29 @@ namespace HyperVServerliste
                 return;
             }
 
-            // VM-Zeile
+            // VM-Zeile (grau, wenn der Server nicht live abgefragt wird)
             VmInfo vm = row.Vm;
+            ServerState vst = StateOf(row.Server);
+            bool live = vst.Online && IsLive(row.Server);
+            Color nameC = live ? t.Text : t.Muted;
             int nx = r.X + Indent;
             string up = vm.UptimeText;
-            if (!Wide && up.Length > 0)
+            if (row.InGroup)
             {
-                Ui.Text(g, vm.Name, f, new Rectangle(nx, y + Theme.S(1), xs - nx, h / 2), t.Text, bgc, false);
+                string sub = Aliases.Show(aliases, row.Server) + (!Wide && up.Length > 0 ? "  ·  " + Lang.T("läuft seit ", "running for ") + up : "");
+                Ui.Text(g, vm.Name, f, new Rectangle(nx, y + Theme.S(1), xs - nx, h / 2), nameC, bgc, false);
+                Ui.Text(g, sub, small, new Rectangle(nx, y + h / 2, xs - nx, h / 2 - Theme.S(1)), t.Muted, bgc, false);
+            }
+            else if (!Wide && up.Length > 0)
+            {
+                Ui.Text(g, vm.Name, f, new Rectangle(nx, y + Theme.S(1), xs - nx, h / 2), nameC, bgc, false);
                 Ui.Text(g, Lang.T("läuft seit ", "running for ") + up, small, new Rectangle(nx, y + h / 2, xs - nx, h / 2 - Theme.S(1)), t.Muted, bgc, false);
             }
-            else Ui.Text(g, vm.Name, f, new Rectangle(nx, y, xs - nx, h), t.Text, bgc, false);
-            Color stc = vm.Running ? t.Online : (vm.State == 3 ? t.Muted : vm.CanStart ? t.Warning : t.Accent);
-            Ui.Text(g, vm.StateText, small, new Rectangle(xs + Theme.S(4), y, ColStatus - Theme.S(4), h), stc, bgc, false);
+            else Ui.Text(g, vm.Name, f, new Rectangle(nx, y, xs - nx, h), nameC, bgc, false);
+            Color stc = !live ? t.Muted : vm.Running ? t.Online : (vm.State == 3 ? t.Muted : vm.CanStart ? t.Warning : t.Accent);
+            // Server offline: Zustand unbekannt, daher nichts anzeigen
+            string stateText = vst.Online ? vm.StateText : "";
+            Ui.Text(g, stateText, small, new Rectangle(xs + Theme.S(4), y, ColStatus - Theme.S(4), h), stc, bgc, false);
             Ui.Text(g, vm.CpuText, small, new Rectangle(xc, y, ColCpu - Theme.S(4), h), t.Text, bgc, true);
             Ui.Text(g, vm.MemoryText, small, new Rectangle(xm, y, ColMem - Theme.S(4), h), t.Text, bgc, true);
             if (Wide) Ui.Text(g, up, small, new Rectangle(xu, y, ColUp, h), t.Text, bgc, true);
@@ -2708,6 +3534,7 @@ namespace HyperVServerliste
         {
             if (resize) SaveBounds(Wide);           // Größe der bisherigen Ansicht merken
             Wide = Theme.LoadWide();
+            runningTop = Theme.Get("LaufendeOben", "0") == "1";
             MinimumSize = new Size(Theme.S(Wide ? 640 : 380), Theme.S(320));
             if (resize && !LoadBounds(Wide))
             {
@@ -2758,7 +3585,9 @@ namespace HyperVServerliste
         // alle anderen VMs und Hinweise flach, damit mehr Einträge sichtbar sind
         static int RowHeight(Row r)
         {
+            if (r.Separator) return Theme.S(11);
             if (r.Note != null) return Theme.S(Wide ? 24 : 22);
+            if (r.InGroup) return Theme.S(Wide ? 36 : 34);
             if (r.Vm == null) return Theme.S(Wide ? 30 : 28);
             if (!Wide && r.Vm.UptimeText.Length > 0) return Theme.S(34);
             return Theme.S(Wide ? 26 : 22);
@@ -2768,8 +3597,11 @@ namespace HyperVServerliste
 
         void Toggle(string server)
         {
-            if (!StateOf(server).Online) return;
-            if (!collapsed.Remove(server)) collapsed.Add(server);
+            if (server == GroupKey) { runningCollapsed = !runningCollapsed; Rebuild(); return; }
+            ServerState st = StateOf(server);
+            if (!st.Online && st.Vms == null) return;
+            if (!st.Online && !Hv.IsLocal(server)) { if (!openedOffline.Remove(server)) openedOffline.Add(server); }
+            else if (!collapsed.Remove(server)) collapsed.Add(server);
             Rebuild();
         }
 
@@ -2782,7 +3614,7 @@ namespace HyperVServerliste
             {
                 list.SelectedIndex = i;
                 if (row.Vm != null) ShowVmMenu(row, e.Location);
-                else if (row.Note == null) ShowServerMenu(row, e.Location);
+                else if (row.Note == null && !row.Group) ShowServerMenu(row, e.Location);
             }
             else if (e.Button == MouseButtons.Left && row.Vm == null && row.Note == null && e.Clicks == 1 && e.X < Theme.S(34))
                 Toggle(row.Server);
@@ -2806,8 +3638,8 @@ namespace HyperVServerliste
                 if (row.Vm != null) ConnectVm(row); else if (row.Note == null) Toggle(row.Server);
                 e.Handled = true;
             }
-            else if ((e.KeyCode == Keys.Left && row.Vm == null && !collapsed.Contains(row.Server)) ||
-                     (e.KeyCode == Keys.Right && row.Vm == null && collapsed.Contains(row.Server)))
+            else if ((e.KeyCode == Keys.Left && row.Vm == null && !IsCollapsed(row.Server)) ||
+                     (e.KeyCode == Keys.Right && row.Vm == null && IsCollapsed(row.Server)))
             {
                 Toggle(row.Server);
                 e.Handled = true;
@@ -2816,7 +3648,7 @@ namespace HyperVServerliste
             {
                 Rectangle b = list.GetItemRectangle(list.SelectedIndex);
                 if (row.Vm != null) ShowVmMenu(row, new Point(b.X + Theme.S(40), b.Bottom));
-                else ShowServerMenu(row, new Point(b.X + Theme.S(40), b.Bottom));
+                else if (!row.Group) ShowServerMenu(row, new Point(b.X + Theme.S(40), b.Bottom));
                 e.Handled = true;
             }
         }
@@ -2829,10 +3661,19 @@ namespace HyperVServerliste
             string mac;
             bool hasMac = macs.TryGetValue(row.Server, out mac);
             bool local = Hv.IsLocal(row.Server);
-            string state = !st.Checked ? Lang.T("wird geprüft", "checking") : st.Online ? "Online" : "Offline";
+            string state = !st.Checked ? Lang.T("wird geprüft", "checking") : st.Online ? "Online" : Standby.On(row.Server) && hadVms.Contains(row.Server) ? "Offline/Standby" : "Offline";
             ContextMenuStrip m = Ui.Menu();
             string shownName = Aliases.Show(aliases, row.Server);
             m.Items.Add(Ui.MenuNote(shownName + (shownName != row.Server ? " (" + row.Server + ")" : "") + "  ·  " + state, true));
+
+            // Beta: VMs dieses Servers einmal abfragen (läuft eine VM, bleibt die Abfrage aktiv)
+            string srvName = row.Server;
+            m.Items.Add(Item(Lang.T("Aktualisieren", "Refresh"), "\uE72C", t, st.Online, delegate { RefreshServer(srvName); }));
+            m.Items.Add(Ui.MenuNote(!st.Online ? Lang.T("Server ist offline", "Server is offline")
+                : IsLive(row.Server) ? Lang.T("Wird live abgefragt (VM läuft)", "Polled live (VM running)")
+                : !Standby.On(row.Server) ? Lang.T("Wird abgefragt", "Polled")
+                : Lang.T("Ruht", "Idle"), false));
+            m.Items.Add(new ToolStripSeparator());
 
             if (local)
             {
@@ -2852,6 +3693,18 @@ namespace HyperVServerliste
                 m.Items.Add(new ToolStripSeparator());
                 m.Items.Add(Item(Lang.T("Neu starten", "Restart"), "\uE777", t, st.Online, delegate { ServerPower(row.Server, true); }));
                 m.Items.Add(Item(Lang.T("Herunterfahren", "Shut down"), "\uE7E8", t, st.Online, delegate { ServerPower(row.Server, false); }));
+                m.Items.Add(new ToolStripSeparator());
+                string sbName = row.Server;
+                bool sbOn = Standby.On(sbName);
+                ToolStripMenuItem sb = Item(Lang.T("Standby-Erkennung", "Standby detection"), sbOn ? "\uE73E" : "", t, true, delegate
+                {
+                    Standby.Set(sbName, !sbOn);
+                    if (sbOn) GoLive(sbName, 0);               // ausgeschaltet: sofort wieder dauerhaft live (wie 2.14)
+                    Rebuild();
+                    list.Invalidate();
+                });
+                m.Items.Add(sb);
+                m.Items.Add(Ui.MenuNote(sbOn ? Lang.T("An", "On") : Lang.T("Aus", "Off"), false));
                 m.Items.Add(new ToolStripSeparator());
                 m.Items.Add(Item(hasMac ? Lang.T("MAC-Adresse ändern …", "Change MAC address …") : Lang.T("MAC-Adresse eintragen …", "Enter MAC address …"), "\uE839", t, true,
                     delegate { EditMac(row.Server); }));
@@ -2935,16 +3788,20 @@ namespace HyperVServerliste
             ContextMenuStrip m = Ui.Menu();
             m.Items.Add(Ui.MenuNote(vm.Name + "  ·  " + vm.StateText, true));
 
-            ToolStripMenuItem start = Item(Lang.T("Starten", "Start"), "\uE768", t, vm.CanStart, delegate { VmAction(row, "start"); });
-            ToolStripMenuItem stop = Item(Lang.T("Herunterfahren", "Shut down"), "\uE7E8", t, vm.Running, delegate { VmAction(row, "shutdown"); });
-            ToolStripMenuItem restart = Item(Lang.T("Neu starten", "Restart"), "\uE777", t, vm.Running, delegate { VmAction(row, "reboot"); });
-            ToolStripMenuItem connect = Item(Lang.T("Verbinden", "Connect"), "\uE8A7", t, true, delegate { ConnectVm(row); });
+            bool on = StateOf(row.Server).Online;
+            ToolStripMenuItem start = Item(Lang.T("Starten", "Start"), "\uE768", t, on && vm.CanStart, delegate { VmAction(row, "start"); });
+            ToolStripMenuItem stop = Item(Lang.T("Herunterfahren", "Shut down"), "\uE7E8", t, on && vm.Running, delegate { VmAction(row, "shutdown"); });
+            ToolStripMenuItem restart = Item(Lang.T("Neu starten", "Restart"), "\uE777", t, on && vm.Running, delegate { VmAction(row, "reboot"); });
+            bool paused = vm.State == 9 || vm.State == 32768;
+            ToolStripMenuItem save = Item(Lang.T("Speichern", "Save"), "\uE74E", t, on && (vm.Running || paused), delegate { VmAction(row, "save"); });
+            ToolStripMenuItem connect = Item(Lang.T("Verbinden", "Connect"), "\uE8A7", t, on, delegate { ConnectVm(row); });
             connect.Font = new Font(m.Font, FontStyle.Bold);
             m.Items.Add(connect);
             m.Items.Add(new ToolStripSeparator());
             m.Items.Add(start);
             m.Items.Add(stop);
             m.Items.Add(restart);
+            m.Items.Add(save);
             m.Show(list, at);
         }
 
@@ -2960,6 +3817,9 @@ namespace HyperVServerliste
 
         void ConnectVm(Row row)
         {
+            if (!StateOf(row.Server).Online) return;
+            // Im Verbindungsfenster kann die VM gestartet werden: eine Minute lang live abfragen
+            GoLive(row.Server, 60);
             string err = Hv.Connect(row.Server, row.Vm.Id);
             if (err != null)
                 MessageBox.Show(this, Lang.T("Verbinden fehlgeschlagen:\r\n\r\n", "Connect failed:\r\n\r\n") + err, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -2993,7 +3853,7 @@ namespace HyperVServerliste
                         if (err != null)
                             MessageBox.Show(this, server + Lang.T(" konnte nicht ", " could not be ") + (reboot ? Lang.T("neu gestartet", "restarted") : Lang.T("heruntergefahren", "shut down")) + Lang.T(" werden.\r\n\r\n", ".\r\n\r\n") + err, Text,
                                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                        CheckNow();
+                        CheckNow(new[] { server });
                     });
                 }
                 catch { }
@@ -3004,19 +3864,20 @@ namespace HyperVServerliste
         {
             VmInfo vm = row.Vm;
             string server = row.Server;
-            if (action != "start")
+            if (action != "start" && action != "save")   // Speichern ohne Rückfrage, wie im Hyper-V-Manager
             {
                 string what = action == "reboot" ? Lang.T("neu starten", "restart") : Lang.T("herunterfahren", "shut down");
                 if (MessageBox.Show(this, Lang.T("VM \"" + vm.Name + "\" auf " + server + " " + what + "?", "VM \"" + vm.Name + "\" on " + server + ": " + what + "?"), Text,
                         MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
                     return;
             }
-            string label = action == "start" ? Lang.T("Starte", "Starting") : action == "reboot" ? Lang.T("Starte neu:", "Restarting:") : Lang.T("Fahre herunter:", "Shutting down:");
+            VmInfo.NoteAction(vm.Id, action);
+            string label = action == "save" ? Lang.T("Speichere:", "Saving:") : action == "start" ? Lang.T("Starte", "Starting") : action == "reboot" ? Lang.T("Starte neu:", "Restarting:") : Lang.T("Fahre herunter:", "Shutting down:");
             busyText = label + " " + vm.Name + " ...";
             UpdateStatus();
             ThreadPool.QueueUserWorkItem(delegate
             {
-                string err = action == "start" ? Hv.Start(server, vm.Id) : Hv.Shutdown(server, vm.Id, action == "reboot");
+                string err = action == "start" ? Hv.Start(server, vm.Id) : action == "save" ? Hv.Save(server, vm.Id) : Hv.Shutdown(server, vm.Id, action == "reboot");
                 Repair.Log("VM " + action + " " + server + "\\" + vm.Name + (err == null ? ": OK" : ": " + err));
                 try
                 {
@@ -3027,10 +3888,12 @@ namespace HyperVServerliste
                         if (err != null)
                             MessageBox.Show(this, "\"" + vm.Name + Lang.T("\": Aktion fehlgeschlagen.\r\n\r\n", "\": action failed.\r\n\r\n") + err, Text,
                                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                        CheckNow();
+                        // Beta: nach einer VM-Aktion live abfragen, bis sich nichts mehr tut (mindestens 30–60 s)
+                        GoLive(server, action == "start" ? 60 : 30);
+                        CheckNow(new[] { server });
                         System.Windows.Forms.Timer once = new System.Windows.Forms.Timer();
                         once.Interval = 4000;
-                        once.Tick += delegate { once.Stop(); once.Dispose(); CheckNow(); };
+                        once.Tick += delegate { once.Stop(); once.Dispose(); CheckNow(new[] { server }); };
                         once.Start();
                     });
                 }
@@ -3162,7 +4025,13 @@ namespace HyperVServerliste
         FluentButton btnAlias = new FluentButton("", "\uE8AC", FluentButton.Kinds.Subtle);
         Label lblShow = new Label();
         FluentToggle chkWide = new FluentToggle("");
-        SettingCard cardHide, cardWide, cardLog, cardGit, cardBackup, cardTool, cardLang;
+        FluentToggle chkRemember = new FluentToggle("");
+        bool startRemember;
+        SettingCard cardRemember;
+        FluentToggle chkRunTop = new FluentToggle("");
+        bool startRunTop;
+        SettingCard cardRunTop;
+        SettingCard cardHide, cardWide, cardLog, cardGit, cardBackup, cardTool, cardLang, cardStd;
         FluentButton btnLang = new FluentButton("", "\uE774", FluentButton.Kinds.Standard);
         string pendingLang;
         public bool LanguageChanged;
@@ -3189,8 +4058,17 @@ namespace HyperVServerliste
             Text = Lang.T("Einstellungen", "Settings");
             Font = Theme.UiFont;
             AutoScaleMode = AutoScaleMode.None;
-            ClientSize = new Size(Theme.S(520), Theme.S(866));
+            ClientSize = new Size(Theme.S(520), Theme.S(978));
             MinimumSize = new Size(Theme.S(440), Theme.S(600));
+            Load += delegate
+            {
+                try
+                {
+                    Rectangle wa = Screen.FromControl(Owner ?? this).WorkingArea;
+                    if (Height > wa.Height) { Height = wa.Height; Top = wa.Top; }
+                }
+                catch { }
+            };
             StartPosition = FormStartPosition.CenterParent;
             ShowInTaskbar = false;
             MinimizeBox = false;
@@ -3201,7 +4079,7 @@ namespace HyperVServerliste
             root.Dock = DockStyle.Fill;
             root.Padding = new Padding(Theme.S(16), Theme.S(8), Theme.S(16), Theme.S(14));
             root.ColumnCount = 1;
-            root.RowCount = 13;
+            root.RowCount = 15;
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));          // 0 "Server"
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));          // 1 Eingabe
@@ -3216,6 +4094,8 @@ namespace HyperVServerliste
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));          // 10 GitHub
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));          // 11 Abbrechen / Speichern
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));          // 12 (Reserve)
+            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));          // 13 Windows-Standard (2.16)
+            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));          // 14 VMs merken (2.28)
             Controls.Add(root);
 
             Font section = new Font(Theme.HeadFont.FontFamily, 11.5f, Theme.HeadFont.Style);
@@ -3281,7 +4161,7 @@ namespace HyperVServerliste
             list.KeyDown += (s, e) => { if (e.KeyCode == Keys.Delete) RemoveSelected(); };
             foreach (string s in servers) list.Items.Add(s);
             if (list.Items.Count > 0) list.SelectedIndex = 0;
-            card.Controls.Add(list);
+            card.Controls.Add(new ScrollHost(list));
             mid.Controls.Add(card, 0, 0);
             FlowLayoutPanel side = new FlowLayoutPanel();
             side.FlowDirection = FlowDirection.TopDown;
@@ -3324,7 +4204,17 @@ namespace HyperVServerliste
             startWide = Theme.LoadWide();
             chkWide.Checked = startWide;
             chkWide.Size = new Size(Theme.S(44), Theme.S(24));
-            cardWide = new SettingCard("\uE740", Lang.T("Breite Ansicht", "Wide view"), Lang.T("Alle Spalten wie im Hyper-V-Manager", "All columns like in Hyper-V Manager"), chkWide, null);
+            cardWide = new SettingCard("\uE740", Lang.T("Breite Ansicht", "Wide view"), Lang.T("Alle Spalten", "All columns"), chkWide, null);
+
+            startRemember = VmCache.Enabled;
+            chkRemember.Checked = startRemember;
+            chkRemember.Size = new Size(Theme.S(44), Theme.S(24));
+            cardRemember = new SettingCard("\uE81C", Lang.T("VMs merken", "Remember VMs"), Lang.T("Auch nach Neustart", "Also after restart"), chkRemember, null);
+
+            startRunTop = Theme.Get("LaufendeOben", "0") == "1";
+            chkRunTop.Checked = startRunTop;
+            chkRunTop.Size = new Size(Theme.S(44), Theme.S(24));
+            cardRunTop = new SettingCard("\uE768", Lang.T("Laufende VMs oben", "Running VMs on top"), Lang.T("Eigene Gruppe mit allen laufenden VMs über den Servern", "Own group with all running VMs above the servers"), chkRunTop, null);
 
             // Sprache: Automatisch / Deutsch / English
             btnLang.Small = true;
@@ -3361,6 +4251,31 @@ namespace HyperVServerliste
             };
             tips.SetToolTip(cardTool, Lang.T("Startet das Hyper-V Tool (PowerShell) für Server außerhalb der Domäne", "Starts the Hyper-V Tool (PowerShell) for servers outside the domain"));
 
+            cardStd = new SettingCard("\uE777", Lang.T("Hyper-V-Manager auf Windows-Standard", "Reset Hyper-V Manager to Windows default"),
+                Lang.T("Seine Serverliste leeren (für den direkten Aufruf)", "Clear its server list (for opening it directly)"), null, "\uE8A7");
+            cardStd.Click += delegate
+            {
+                if (MessageBox.Show(this, Lang.T("Die Serverliste des Hyper-V-Managers wird auf den Windows-Standard zurückgesetzt.\r\nDie eigene Liste dieses Programms bleibt erhalten.\r\n\r\nFortfahren?",
+                                                 "Hyper-V Manager's server list will be reset to the Windows default.\r\nThis app's own list is kept.\r\n\r\nContinue?"),
+                        Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+                while (ManagerRunning())
+                {
+                    if (MessageBox.Show(this, Lang.T("Bitte den Hyper-V-Manager schließen und dann \"Wiederholen\" klicken.", "Please close Hyper-V Manager and then click \"Retry\"."),
+                            Text, MessageBoxButtons.RetryCancel, MessageBoxIcon.Warning) != DialogResult.Retry) return;
+                }
+                try
+                {
+                    string bak = Config.ResetToDefault();
+                    Repair.Log(bak == null ? Lang.T("Windows-Standard (Einstellungen): war schon Standard", "Windows default (settings): already default")
+                                           : Lang.T("Windows-Standard (Einstellungen): zurückgesetzt, Sicherung ", "Windows default (settings): reset, backup ") + bak);
+                    Theme.Set("ManagerStandard", "2.18");
+                    MessageBox.Show(this, bak == null ? Lang.T("Die Liste ist schon auf dem Windows-Standard.", "The list is already at the Windows default.")
+                                                      : Lang.T("Zurückgesetzt. Sicherung:\r\n", "Reset. Backup:\r\n") + bak, Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                catch (Exception ex) { MessageBox.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+            };
+            tips.SetToolTip(cardStd, Lang.T("Spalten und Fensteraufteilung des Managers bleiben erhalten", "The manager's columns and layout are kept"));
+
             cardLog = new SettingCard("\uE7C3", Lang.T("Protokoll", "Log"), Lang.T("Abgleich, Weckrufe, VM- und Server-Aktionen", "Sync, wake-ups, VM and server actions"), null, "\uE8A7");
             cardLog.Click += delegate { OpenLog(); };
 
@@ -3393,15 +4308,31 @@ namespace HyperVServerliste
             tips.SetToolTip(btnBackup, Lang.T("Serverliste, MAC-Adressen, ausgeblendete VMs und Ansicht in eine Datei sichern", "Save server list, MAC addresses, hidden VMs and view to a file"));
             tips.SetToolTip(btnRestore, Lang.T("Sicherung einlesen; danach mit Speichern übernehmen", "Load a backup; apply it with Save"));
 
-            foreach (SettingCard c in new[] { cardHide, cardWide, cardLang, cardBackup, cardTool, cardLog, cardGit }) { c.Dock = DockStyle.Fill; c.Height = Theme.S(52); }
+            foreach (SettingCard c in new[] { cardHide, cardWide, cardRemember, cardRunTop, cardLang, cardBackup, cardTool, cardStd, cardLog, cardGit }) { c.Dock = DockStyle.Fill; c.Height = Theme.S(52); }
             root.Controls.Add(cardHide, 0, 4);
-            root.Controls.Add(cardWide, 0, 5);
-            root.Controls.Add(cardLang, 0, 6);
-            root.Controls.Add(lblMore, 0, 7);
-            root.Controls.Add(cardBackup, 0, 8);
-            root.Controls.Add(cardTool, 0, 9);
-            root.Controls.Add(cardLog, 0, 10);
-            root.Controls.Add(cardGit, 0, 11);
+            // 2.30: Breite Ansicht und VMs merken nebeneinander (Fenster nicht noch höher)
+            TableLayoutPanel half = new TableLayoutPanel();
+            half.ColumnCount = 2;
+            half.RowCount = 1;
+            half.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
+            half.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
+            half.Dock = DockStyle.Fill;
+            half.Height = Theme.S(52) + cardWide.Margin.Vertical;
+            half.Margin = Padding.Empty;
+            half.Padding = Padding.Empty;
+            cardWide.Margin = new Padding(cardWide.Margin.Left, cardWide.Margin.Top, Theme.S(3), cardWide.Margin.Bottom);
+            cardRemember.Margin = new Padding(Theme.S(3), cardRemember.Margin.Top, cardRemember.Margin.Right, cardRemember.Margin.Bottom);
+            half.Controls.Add(cardWide, 0, 0);
+            half.Controls.Add(cardRemember, 1, 0);
+            root.Controls.Add(half, 0, 5);
+            root.Controls.Add(cardRunTop, 0, 6);
+            root.Controls.Add(cardLang, 0, 7);
+            root.Controls.Add(lblMore, 0, 8);
+            root.Controls.Add(cardBackup, 0, 9);
+            root.Controls.Add(cardTool, 0, 10);
+            root.Controls.Add(cardStd, 0, 11);
+            root.Controls.Add(cardLog, 0, 12);
+            root.Controls.Add(cardGit, 0, 13);
 
             // Abbrechen / Speichern (rechts, mit Abstand)
             TableLayoutPanel bottom = Ui.Grid(3);
@@ -3417,7 +4348,7 @@ namespace HyperVServerliste
             btnCancel.Click += delegate { Close(); };
             bottom.Controls.Add(btnCancel, 1, 0);
             bottom.Controls.Add(btnSave, 2, 0);
-            root.Controls.Add(bottom, 0, 12);
+            root.Controls.Add(bottom, 0, 14);
 
             AcceptButton = btnAdd;
             txtName.Enter += delegate { AcceptButton = btnAdd; };
@@ -3426,7 +4357,7 @@ namespace HyperVServerliste
             KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) { Close(); e.Handled = true; } };
             FormClosing += (s, e) =>
             {
-                if (DialogResult == DialogResult.OK || (!dirty && !macsDirty && !hiddenDirty && !aliasDirty && pendingDark == null && pendingLang == null && chkWide.Checked == startWide)) return;
+                if (DialogResult == DialogResult.OK || (!dirty && !macsDirty && !hiddenDirty && !aliasDirty && pendingDark == null && pendingLang == null && chkWide.Checked == startWide && chkRemember.Checked == startRemember && chkRunTop.Checked == startRunTop)) return;
                 DialogResult r = MessageBox.Show(this, Lang.T("Änderungen speichern?", "Save changes?"), Text,
                     MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
                 if (r == DialogResult.Cancel) e.Cancel = true;
@@ -3444,7 +4375,7 @@ namespace HyperVServerliste
             list.ApplyTheme();
             lblServers.ForeColor = lblMore.ForeColor = lblShow.ForeColor = t.Text;
             input.ApplyTheme();
-            foreach (SettingCard c in new[] { cardHide, cardWide, cardLang, cardBackup, cardTool, cardLog, cardGit }) c.ApplyTheme();
+            foreach (SettingCard c in new[] { cardHide, cardWide, cardRemember, cardRunTop, cardLang, cardBackup, cardTool, cardStd, cardLog, cardGit }) c.ApplyTheme();
             backupButtons.BackColor = t.Card;
             UpdateCards();
             Shown += delegate { txtName.Focus(); };
@@ -3759,6 +4690,8 @@ namespace HyperVServerliste
         {
             if (txtName.Text.Trim().Length > 0) AddServer();
             Theme.SaveWide(chkWide.Checked);
+            Theme.Set("VMsMerken", chkRemember.Checked ? "1" : "0");
+            Theme.Set("LaufendeOben", chkRunTop.Checked ? "1" : "0");
             if (pendingLang != null)
             {
                 if (!pendingLang.Equals(Lang.Setting, StringComparison.OrdinalIgnoreCase)) { Theme.Set("Sprache", pendingLang); LanguageChanged = true; }
@@ -3768,21 +4701,14 @@ namespace HyperVServerliste
             if (macsDirty) { Wol.Save(macs); macsDirty = false; }
             if (aliasDirty) { Aliases.Save(aliases); aliasDirty = false; }
             if (hiddenDirty) { HiddenVms.Save(hidden); hiddenDirty = false; }
-            if (!dirty) return true;          // Serverliste unverändert: Liste des Hyper-V-Managers nicht anfassen
-            while (ManagerRunning())
-            {
-                DialogResult r = MessageBox.Show(this,
-                    Lang.T("Der Hyper-V-Manager ist geöffnet.\r\n\r\n", "Hyper-V Manager is open.\r\n\r\n") +
-                    Lang.T("Bitte den Hyper-V-Manager schließen und dann \"Wiederholen\" klicken.", "Please close Hyper-V Manager and then click \"Retry\"."),
-                    Text, MessageBoxButtons.RetryCancel, MessageBoxIcon.Warning);
-                if (r != DialogResult.Retry) return false;
-            }
+            if (!dirty) return true;
+            // 2.16 Beta: nur die eigene Liste speichern. Die Liste des Hyper-V-Managers bekommt sie
+            // erst beim Start über den Button "Hyper-V-Manager".
             try
             {
                 List<string> servers = Servers();
                 Repair.WriteMaster(servers);
-                Repair.Log(Lang.T("Gespeichert (Programm): ", "Saved (app): ") + string.Join(", ", servers.ToArray()));
-                Repair.Run(Lang.T("Gespeichert", "Saved"), null, false);
+                Repair.Log(Lang.T("Gespeichert (eigene Liste): ", "Saved (own list): ") + string.Join(", ", servers.ToArray()));
                 dirty = false;
                 return true;
             }

@@ -1,97 +1,91 @@
-﻿HYPER-V SERVERLISTE 2.14
-========================
+﻿HYPER-V SERVERLISTE 3.0
+=======================
 
-Keeps Hyper-V hosts permanently in the Hyper-V Manager server list and shows
-all hosts and their virtual machines with status, CPU, memory and uptime.
+Shows all your Hyper-V hosts and their virtual machines with status, CPU,
+memory and uptime, and starts Hyper-V Manager with the hosts that are
+currently reachable.
 
 Source and download: https://github.com/kulmi84/Hyper-V-Serverliste
 
 
-WHY?
-----
+NEW IN 3.0
+----------
 
-Hyper-V Manager stores its server list per Windows user in
-  %APPDATA%\Microsoft\Windows\Hyper-V\Client\1.0\virtmgmt.VMBrowser.config
-If a host is offline when Hyper-V Manager starts, the manager removes it from
-the list when it is closed. It never comes back on its own.
-
-How the app solves this:
-
-- Your complete list is kept in a master list
-    %LOCALAPPDATA%\Hyper-V Serverliste\Server.txt
-  Hosts that are switched off always stay there.
-- Hyper-V Manager only gets the hosts that are currently reachable (WinRM,
-  port 5985). It no longer waits for switched-off hosts when it starts or
-  closes ("Waiting for snap-ins to complete ...").
-- From Windows sign-in, the app checks in the background every 20 seconds
-  which hosts are reachable and updates the list as soon as Hyper-V Manager
-  is closed.
-- Hosts you add directly in Hyper-V Manager are taken over into the master
-  list. Removing is done in the app's settings.
+- No background watcher any more. Up to 2.14 the app ran invisibly from sign-in,
+  checked the hosts every 20 seconds and kept rewriting Hyper-V Manager's list.
+  The setup removes this autostart.
+- Own server list. Hyper-V Manager gets it when you start it with the
+  "Hyper-V Manager" button. If you open Hyper-V Manager directly from the Start
+  menu, its own list is left alone.
+- On the first start, Hyper-V Manager's list is reset once to the Windows
+  default (per Windows user).
+- Standby detection per host, so hosts can sleep (see below).
+- Remember VMs: the last known VMs of each host stay visible (grey) after a
+  restart while the host is unreachable.
+- Optional group "Running VMs" at the top.
+- Save a VM by right-click, like in Hyper-V Manager.
+- Faster start, no white flash, neutral scrollbar.
+- Settings of an installed test version (Beta 2.15-2.32) are taken over on the
+  first start; the setup can remove the beta.
 
 
 MAIN WINDOW
 -----------
 
-- All hosts with Online/Offline, below them their VMs with status, CPU,
-  memory and uptime - refreshed every second, like in Hyper-V Manager.
+- All hosts with Online/Offline, below them their VMs with status, CPU, memory
+  and uptime. Unreachable hosts are collapsed; click to see their last known VMs.
+- "Offline/Standby" (only with standby detection): the host was online in this
+  session and is now unreachable - it is probably asleep or off.
 - Double-click a VM to connect (vmconnect).
-- Right-click a VM: Connect, Start, Shut down, Restart (with confirmation).
-  Everything else stays in Hyper-V Manager.
-- Right-click a host: Wake up (Wake-on-LAN to all network adapters of the
-  host; MAC addresses are learned automatically), Restart, Shut down (with
-  confirmation), change MAC address, change display name.
-- Display name: e.g. a name for a host that is entered as an IP address.
-  The real name or IP is shown in small print behind it.
-- Button "Hyper-V Manager" opens Hyper-V Manager with the synced list.
-- Dark theme by default, light theme with one click. Window size and
-  position are remembered.
+- Right-click a VM: Connect, Start, Shut down, Restart (with confirmation), Save.
+- Right-click a host: Wake up (Wake-on-LAN), Refresh, Restart, Shut down (with
+  confirmation), Standby detection on/off, change MAC address and display name.
+- "Hyper-V Manager" button: starts Hyper-V Manager with the reachable hosts of
+  your list.
+- Top right: Refresh (F5), light/dark, settings.
 
 
-SETTINGS (gear icon)
---------------------
+SETTINGS
+--------
 
-- Add, remove and sort hosts, maintain display names and MAC addresses.
-- Hide individual VMs, wide view with all columns.
-- Language: Automatic (follows the Windows display language: German for
-  German Windows, English otherwise), Deutsch or English. The app restarts
-  after a change.
-- Back up / restore settings (*.hvsl: host list, MAC addresses, display
-  names, hidden VMs, theme, view, language), e.g. for another PC.
-- "Set up servers outside the domain": starts the PowerShell tool
-  (TrustedHosts, WinRM, mirrored local account). The tool is in German.
-- Log and link to the GitHub repository.
+- Hosts: add, remove, sort, MAC addresses (Wake-on-LAN), display names.
+- Display: hide VMs, wide view, Remember VMs (default on), Running VMs on top
+  (default off), language (Automatic, Deutsch, English).
+- More: back up/restore settings (*.hvsl), set up hosts without a domain
+  (PowerShell tool), reset Hyper-V Manager to the Windows default, log, GitHub.
+
+Your account needs to be in "Hyper-V Administrators" on the host.
 
 
-HOSTS IN ANOTHER DOMAIN OR WITHOUT DOMAIN
------------------------------------------
+STANDBY DETECTION (PER HOST)
+----------------------------
 
-Automatic sign-in works with a mirrored local account on the host (same user
-name and password as the account you are signed in with). Use "Set up
-servers outside the domain" and run "Server einrichten" on the host.
-If WinRM reports error 0x80090350 for the host name, enter the host by its
-IP address and give it a display name.
+Right-click the host > "Standby detection".
 
+- Off (default): like up to 2.14 - online check every 20 seconds on port 5985,
+  VMs polled every second, unreachable = "Offline".
+- On: online check by ping, which does not wake a sleeping Windows PC. If no VM
+  is running, the host is left alone so it can sleep. It is polled again after
+  a VM action, when connecting, with right-click > "Refresh" or F5.
 
-REQUIREMENTS
-------------
-
-- Windows 10 (1903 or later) or Windows 11, .NET Framework 4.5 or later
-- Hyper-V management tools on the PC
-- WinRM (port 5985) reachable on the hosts, your account in
-  "Hyper-V Administrators" on the host (Administrator for host shutdown and
-  restart)
+The host must answer ping. Allow it on the host (PowerShell as administrator):
+  Get-NetFirewallRule -Name "FPS-ICMP4-ERQ-In*" | Enable-NetFirewallRule
+Connection attempts such as RDP or the port check wake a sleeping PC if its
+network adapter has "Wake on pattern match" enabled. On program start the app
+also checks the port like 2.14 (may wake), after that only ping.
 
 
-FILES (%LOCALAPPDATA%\Hyper-V Serverliste)
-------------------------------------------
+WAKE-ON-LAN
+-----------
 
-Server.txt               master list
-Einstellungen.txt        theme, view, language, window position
-MAC-Adressen.txt         MAC addresses for Wake-on-LAN
-Anzeigenamen.txt         display names
-Ausgeblendete VMs.txt    hidden VMs
-Protokoll.txt            log
+The MAC addresses of all network adapters are learned automatically while a host
+is online (%LOCALAPPDATA%\Hyper-V Serverliste\MAC-Adressen.txt). Wake-on-LAN must
+be enabled in BIOS/UEFI and in the adapter driver; the host must be in the same
+network segment.
 
-The app collects no data and sends nothing to third parties. It only
-connects to the hosts you enter yourself.
+
+SWITCHES
+--------
+
+  "Hyper-V Serverliste.exe" /start   Start Hyper-V Manager with the reachable hosts
+  "Hyper-V Serverliste.exe" /log     Open the log
