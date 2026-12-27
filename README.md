@@ -19,7 +19,7 @@ Das Repository enthält zwei Programme:
 
 ## Serverliste
 
-Aktuelle Version: **3.0** · Deutsch und Englisch / German and English
+Aktuelle Version: **3.0.2** · Deutsch und Englisch / German and English
 
 <p align="center">
   <img src="docs/10-serverliste-dunkel.png" alt="Serverliste, dunkles Design" width="340">
@@ -37,6 +37,11 @@ Aktuelle Version: **3.0** · Deutsch und Englisch / German and English
 Bei der SmartScreen-Warnung: **Weitere Informationen → Trotzdem ausführen**.
 Ohne Installation geht auch die einzelne Datei
 [`Serverliste/Hyper-V Serverliste.exe`](Serverliste/Hyper-V%20Serverliste.exe) (.NET Framework 4.5+, in Windows 10/11 enthalten).
+
+### Neu in 3.0.2
+
+- **Spaltenbreiten selbst anpassen:** im Spaltenkopf die Trennlinie mit der Maus ziehen (sie erscheint, wenn die
+  Maus darauf zeigt). Doppelklick auf eine Trennlinie stellt die Standardbreiten wieder her. Gespeichert je Ansicht.
 
 ### Neu in 3.0
 

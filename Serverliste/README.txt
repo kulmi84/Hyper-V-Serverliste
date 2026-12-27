@@ -1,5 +1,5 @@
-﻿HYPER-V SERVERLISTE 3.0
-=======================
+﻿HYPER-V SERVERLISTE 3.0.2
+=========================
 
 "Hyper-V Serverliste" zeigt alle deine Hyper-V-Server und ihre VMs mit Status,
 CPU, Arbeitsspeicher und Betriebszeit und startet den Hyper-V-Manager mit den
@@ -9,6 +9,17 @@ Quelle: https://github.com/kulmi84/Hyper-V-Serverliste (Ordner "Serverliste").
 - Installation für alle Benutzer nach C:\Program Files\Hyper-V Serverliste
   (Setup mit Administratorrechten).
 - Voraussetzung ist .NET Framework 4.5 oder neuer, das in Windows 10/11 enthalten ist.
+
+
+NEU IN 3.0.2
+------------
+
+- Spaltenbreiten selbst anpassen: im Spaltenkopf die Trennlinie mit der Maus
+  ziehen (sie erscheint, wenn die Maus darauf zeigt). Doppelklick auf eine
+  Trennlinie = Standardbreiten. Gespeichert je Ansicht (schmal/breit).
+- Wer die Testversion 3.0.1/3.0.2 Beta benutzt hat, bekommt deren Einstellungen
+  (z. B. Spaltenbreiten) beim ersten Start einmal übernommen. Das Setup kann die
+  Beta dabei entfernen.
 
 
 NEU IN 3.0
@@ -71,6 +82,9 @@ Hauptfenster:
 - Oben rechts (Symbole): Aktualisieren (F5), Hell/Dunkel, Einstellungen.
 - Standard ist die schmale Ansicht (Betriebszeit klein unter dem VM-Namen).
   In den Einstellungen schaltest du die breite Ansicht mit allen Spalten ein.
+- Spaltenbreiten: Im Spaltenkopf die Trennlinie mit der Maus ziehen. Gespeichert
+  wird je Ansicht (schmal/breit). Doppelklick auf eine Trennlinie = Standardbreiten. Die Trennlinie
+  erscheint erst, wenn die Maus im Spaltenkopf darauf zeigt.
   Größe und Position des Fensters werden gemerkt.
 
 Einstellungen:

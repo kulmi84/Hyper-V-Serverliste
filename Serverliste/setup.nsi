@@ -1,4 +1,4 @@
-; Setup für "Hyper-V Serverliste" 3.0
+; Setup für "Hyper-V Serverliste" 3.0.2
 ; Ab 3.0 ohne Hintergrund-Wächter: Der Autostart-Eintrag früherer Versionen wird entfernt.
 ; Optional wird die Testversion "Hyper-V Serverliste Beta" deinstalliert (ihre Einstellungen
 ; übernimmt das Programm beim ersten Start je Benutzer).
@@ -13,8 +13,8 @@ Unicode true
 
 !define APPNAME   "Hyper-V Serverliste"
 !define APPEXE    "Hyper-V Serverliste.exe"
-!define VERSION   "3.0.0.0"
-!define VERSHORT  "3.0"    ; steht im Dateinamen des Setups
+!define VERSION   "3.0.2.0"
+!define VERSHORT  "3.0.2"    ; steht im Dateinamen des Setups
 !define PUBLISHER "kulmi84"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\HyperVServerliste"
 !define RUNKEY    "Software\Microsoft\Windows\CurrentVersion\Run"
@@ -39,7 +39,7 @@ VIAddVersionKey /LANG=1031 "LegalCopyright"  "${PUBLISHER}"
 !define MUI_UNICON "app.ico"
 !define MUI_ABORTWARNING
 !define MUI_COMPONENTSPAGE_NODESC
-!define MUI_WELCOMEPAGE_TEXT "Dieses Setup installiert ${APPNAME} ${VERSHORT} für alle Benutzer.$\r$\n$\r$\nNeu in 3.0: kein Hintergrund-Wächter mehr. Der Hyper-V-Manager bekommt die Serverliste, wenn du ihn über den Button $\"Hyper-V-Manager$\" startest. Standby-Erkennung je Server, gemerkte VMs, Gruppe $\"Laufende VMs$\".$\r$\n$\r$\nEinstellungen einer installierten Testversion (Beta) werden beim ersten Start übernommen."
+!define MUI_WELCOMEPAGE_TEXT "Dieses Setup installiert ${APPNAME} ${VERSHORT} für alle Benutzer.$\r$\n$\r$\nNeu in 3.0.2: Spaltenbreiten im Spaltenkopf mit der Maus anpassen.$\r$\n$\r$\nSeit 3.0: kein Hintergrund-Wächter mehr. Der Hyper-V-Manager bekommt die Serverliste, wenn du ihn über den Button $\"Hyper-V-Manager$\" startest. Standby-Erkennung je Server, gemerkte VMs, Gruppe $\"Laufende VMs$\".$\r$\n$\r$\nEinstellungen einer installierten Testversion (Beta) werden beim ersten Start übernommen."
 
 ; Kein "Jetzt starten": Das Setup läuft mit Administratorrechten, das Programm
 ; muss aber als normaler Benutzer laufen.

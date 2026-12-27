@@ -1,11 +1,21 @@
-﻿HYPER-V SERVERLISTE 3.0
-=======================
+﻿HYPER-V SERVERLISTE 3.0.2
+=========================
 
 Shows all your Hyper-V hosts and their virtual machines with status, CPU,
 memory and uptime, and starts Hyper-V Manager with the hosts that are
 currently reachable.
 
 Source and download: https://github.com/kulmi84/Hyper-V-Serverliste
+
+
+NEW IN 3.0.2
+------------
+
+- Adjust column widths yourself: drag the divider in the column header (it
+  appears when the mouse points at it). Double-click a divider to restore the
+  default widths. Saved per view (narrow/wide).
+- If you used the test version 3.0.1/3.0.2 Beta, its settings (e.g. column
+  widths) are taken over once on the first start. Setup can remove the Beta.
 
 
 NEW IN 3.0
@@ -43,6 +53,9 @@ MAIN WINDOW
 - "Hyper-V Manager" button: starts Hyper-V Manager with the reachable hosts of
   your list.
 - Top right: Refresh (F5), light/dark, settings.
+- Column widths: drag a divider in the column header. Saved per view
+  (narrow/wide). Double-click a divider to restore the default widths.
+  The divider only appears when the mouse points at it in the header.
 
 
 SETTINGS

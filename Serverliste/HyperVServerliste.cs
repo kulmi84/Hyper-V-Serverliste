@@ -31,14 +31,18 @@ using System.Xml;
 [assembly: AssemblyTitle("Hyper-V Serverliste")]
 [assembly: AssemblyProduct("Hyper-V Serverliste")]
 [assembly: AssemblyDescription("Hyper-V-Server und VMs im Blick, Serverliste des Hyper-V-Managers")]
-[assembly: AssemblyVersion("3.0.0.0")]
-[assembly: AssemblyFileVersion("3.0.0.0")]
+[assembly: AssemblyVersion("3.0.2.0")]
+[assembly: AssemblyFileVersion("3.0.2.0")]
 
 namespace HyperVServerliste
 {
     static class Program
     {
+#if BETA
+        public const string Edition = "Beta";   // Testversion: eigener Ordner, eigene Installation
+#else
         public const string Edition = "";   // erscheint im Fenstertitel (leer = normale Version)
+#endif
 
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         static extern bool SetProcessDPIAware();
@@ -47,7 +51,11 @@ namespace HyperVServerliste
         static void Main(string[] args)
         {
             string mode = args.Length > 0 ? args[0].Trim().TrimStart('/', '-').ToLowerInvariant() : "";
+#if BETA
+            try { Repair.ImportFromNormal(); } catch { }
+#else
             try { Repair.ImportFromBeta(); } catch { }
+#endif
             try { Lang.Init(); } catch { }
 
             // Store-Version (MSIX): Die Startaufgabe startet "HyperVServerlisteRepair.exe" ohne Schalter
@@ -94,31 +102,69 @@ namespace HyperVServerliste
     // Hauptliste, Protokoll und Reparatur der Liste des Hyper-V-Managers
     public static class Repair
     {
-        public static string Dir = Path.Combine(
+        public static string NormalDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Hyper-V Serverliste");
         public static string BetaDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Hyper-V Serverliste Beta");
+#if BETA
+        public static string Dir = BetaDir;          // Testversion: eigene Einstellungen
+#else
+        public static string Dir = NormalDir;
+#endif
         public static string MasterPath = Path.Combine(Dir, "Server.txt");
         public static string LogPath = Path.Combine(Dir, "Protokoll.txt");
 
         // 3.0: Wer die Testversion (Beta 2.15–2.32) benutzt hat, bekommt beim ersten Start einmalig
         // deren Einstellungen (Serverliste, MACs, Anzeigenamen, Standby-Erkennung, gemerkte VMs …).
         // Die Einstellungen der Beta sind neuer als die der 2.14. Danach ist der Beta-Ordner unbeteiligt.
+        // Beim ersten Start einmalig die Einstellungen der Testversion übernehmen.
+        // 3.0: aus der 2.x-Beta (Marker "Aus Beta übernommen.txt").
+        // 3.0.2: noch einmal, falls danach die 3.0.1/3.0.2 Beta benutzt wurde (sie legt "Aus 3.0 übernommen.txt" an),
+        //        damit z. B. die Spaltenbreiten aus der Beta erhalten bleiben (Marker "Aus Beta 3.0.2 übernommen.txt").
         public static void ImportFromBeta()
         {
+            if (!Directory.Exists(BetaDir)) return;
             string marker = Path.Combine(Dir, "Aus Beta übernommen.txt");
-            if (!Directory.Exists(BetaDir) || File.Exists(marker)) return;
+            string marker302 = Path.Combine(Dir, "Aus Beta 3.0.2 übernommen.txt");
+            bool usedBeta30x = File.Exists(Path.Combine(BetaDir, "Aus 3.0 übernommen.txt"));
+            bool first = !File.Exists(marker);
+            bool again = !first && usedBeta30x && !File.Exists(marker302);
+            if (!first && !again) return;
             Directory.CreateDirectory(Dir);
             List<string> copied = new List<string>();
             foreach (string src in Directory.GetFiles(BetaDir))
             {
                 string name = Path.GetFileName(src);
-                if (name.Equals("Protokoll.txt", StringComparison.OrdinalIgnoreCase)) continue;
+                if (name.Equals("Protokoll.txt", StringComparison.OrdinalIgnoreCase) ||
+                    name.StartsWith("Aus ", StringComparison.OrdinalIgnoreCase) && name.EndsWith(" übernommen.txt", StringComparison.OrdinalIgnoreCase)) continue;
                 try { File.Copy(src, Path.Combine(Dir, name), true); copied.Add(name); } catch { }
             }
-            try { File.WriteAllText(marker, "Einstellungen aus " + BetaDir + " übernommen am " + DateTime.Now.ToString("yyyy-MM-dd HH:mm") + "\r\n", Encoding.UTF8); } catch { }
-            Log("3.0: aus der Beta übernommen: " + (copied.Count == 0 ? "(nichts)" : string.Join(", ", copied.ToArray())));
+            string note = "Einstellungen aus " + BetaDir + " übernommen am " + DateTime.Now.ToString("yyyy-MM-dd HH:mm") + "\r\n";
+            try { if (first) File.WriteAllText(marker, note, Encoding.UTF8); } catch { }
+            try { File.WriteAllText(marker302, note, Encoding.UTF8); } catch { }
+            Log((again ? "3.0.2: aus der Beta 3.0.x übernommen: " : "3.0: aus der Beta übernommen: ") +
+                (copied.Count == 0 ? "(nichts)" : string.Join(", ", copied.ToArray())));
         }
+
+#if BETA
+        // 3.0.1 Beta: beim ersten Start einmalig die Einstellungen der normalen Version (3.0) übernehmen
+        public static void ImportFromNormal()
+        {
+            string marker = Path.Combine(BetaDir, "Aus 3.0 übernommen.txt");
+            if (!Directory.Exists(NormalDir) || File.Exists(marker)) return;
+            Directory.CreateDirectory(BetaDir);
+            List<string> copied = new List<string>();
+            foreach (string src in Directory.GetFiles(NormalDir))
+            {
+                string name = Path.GetFileName(src);
+                if (name.Equals("Protokoll.txt", StringComparison.OrdinalIgnoreCase) ||
+                    name.Equals("Aus Beta übernommen.txt", StringComparison.OrdinalIgnoreCase)) continue;
+                try { File.Copy(src, Path.Combine(BetaDir, name), true); copied.Add(name); } catch { }
+            }
+            try { File.WriteAllText(marker, "Einstellungen aus " + NormalDir + " übernommen am " + DateTime.Now.ToString("yyyy-MM-dd HH:mm") + "\r\n", Encoding.UTF8); } catch { }
+            Log("3.0.1 Beta: aus 3.0 übernommen: " + (copied.Count == 0 ? "(nichts)" : string.Join(", ", copied.ToArray())));
+        }
+#endif
 
         public static void Log(string text)
         {
@@ -2637,10 +2683,42 @@ namespace HyperVServerliste
         // Spaltenbreiten (rechts ausgerichtet, wie im Hyper-V-Manager)
         // Breite Ansicht: alle Spalten wie im Hyper-V-Manager; schmale Ansicht: Betriebszeit unter dem Namen
         static bool Wide;
-        static int ColStatus { get { return Theme.S(Wide ? 124 : 100); } }
-        static int ColCpu { get { return Theme.S(Wide ? 100 : 44); } }
-        static int ColMem { get { return Theme.S(Wide ? 120 : 62); } }
-        static int ColUp { get { return Wide ? Theme.S(100) : 0; } }
+        // 3.0.1: Spaltenbreiten per Maus im Spaltenkopf verschiebbar, je Ansicht gespeichert
+        // (Einstellungen.txt: Spalten.Schmal / Spalten.Breit = Status,CPU,RAM[,Betriebszeit], unskaliert)
+        static readonly int[] DefNarrow = { 100, 44, 62, 0 };
+        static readonly int[] DefWide = { 124, 100, 120, 100 };
+        static readonly int[] MinCol = { 50, 30, 40, 50 };
+        static int[] colNarrow = (int[])DefNarrow.Clone();
+        static int[] colWide = (int[])DefWide.Clone();
+        static int[] Cols { get { return Wide ? colWide : colNarrow; } }
+        static int ColStatus { get { return Theme.S(Cols[0]); } }
+        static int ColCpu { get { return Theme.S(Cols[1]); } }
+        static int ColMem { get { return Theme.S(Cols[2]); } }
+        static int ColUp { get { return Wide ? Theme.S(Cols[3]) : 0; } }
+
+        static void LoadColumns()
+        {
+            colNarrow = ParseCols(Theme.Get("Spalten.Schmal", ""), DefNarrow);
+            colWide = ParseCols(Theme.Get("Spalten.Breit", ""), DefWide);
+        }
+
+        static int[] ParseCols(string v, int[] def)
+        {
+            int[] r = (int[])def.Clone();
+            string[] p = (v ?? "").Split(',');
+            for (int i = 0; i < r.Length && i < p.Length; i++)
+            {
+                int n;
+                if (int.TryParse(p[i].Trim(), out n)) r[i] = Math.Max(def[i] == 0 ? 0 : MinCol[i], Math.Min(600, n));
+            }
+            return r;
+        }
+
+        static void SaveColumns()
+        {
+            Theme.Set("Spalten.Schmal", string.Join(",", colNarrow.Select(x => x.ToString()).ToArray()));
+            Theme.Set("Spalten.Breit", string.Join(",", colWide.Select(x => x.ToString()).ToArray()));
+        }
         static int PadRight { get { return Theme.S(Wide ? 12 : 8); } }
         static int Indent { get { return Theme.S(24); } }   // Namen beginnen hier
         // 2.30 Beta: Gruppe "Laufende VMs" oben (Einstellung "Laufende VMs oben", Standard aus)
@@ -2660,12 +2738,112 @@ namespace HyperVServerliste
 
         class ColumnHeaderBar : Control
         {
+            public Action ColumnsChanged;           // Liste neu zeichnen
+            int drag = -1;                          // gezogene Trennlinie (0 = Name|Status, 1 = Status|CPU, 2 = CPU|RAM, 3 = RAM|Betriebszeit)
+            int dragStartX;
+            int[] dragStart;
+            int hot = -1;
+
             public ColumnHeaderBar()
             {
                 SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint |
                          ControlStyles.ResizeRedraw, true);
                 Height = Theme.S(24);
                 Dock = DockStyle.Top;
+            }
+
+            // x-Positionen der Trennlinien
+            int[] Dividers()
+            {
+                int xs, xc, xm, xu;
+                Columns(Width, out xs, out xc, out xm, out xu);
+                return Wide ? new[] { xs, xc, xm, xu } : new[] { xs, xc, xm };
+            }
+
+            int HitDivider(int x)
+            {
+                int[] d = Dividers();
+                int best = -1, bestDist = Theme.S(5) + 1;
+                for (int i = 0; i < d.Length; i++)
+                {
+                    int dist = Math.Abs(x - d[i]);
+                    if (dist < bestDist) { best = i; bestDist = dist; }
+                }
+                return best;
+            }
+
+            protected override void OnMouseMove(MouseEventArgs e)
+            {
+                base.OnMouseMove(e);
+                if (drag >= 0)
+                {
+                    int[] c = Cols;
+                    int delta = (int)Math.Round((dragStartX - e.X) / Theme.Scale);   // nach links ziehen = linke Spalte schmaler
+                    if (drag == 0)
+                    {
+                        // Name | Status: der Name gibt Platz ab bzw. bekommt ihn
+                        int maxStatus = (int)((Width - PadRight - ColUp - ColMem - ColCpu - Indent - Theme.S(80)) / Theme.Scale);
+                        c[0] = Math.Max(MinCol[0], Math.Min(Math.Max(MinCol[0], maxStatus), dragStart[0] + delta));
+                    }
+                    else
+                    {
+                        // zwischen zwei Spalten: links wird schmaler, rechts breiter (und umgekehrt)
+                        int l = drag - 1, r = drag;
+                        int d = Math.Max(-(dragStart[r] - MinCol[r]), Math.Min(dragStart[l] - MinCol[l], delta));
+                        c[l] = dragStart[l] - d;
+                        c[r] = dragStart[r] + d;
+                    }
+                    Invalidate();
+                    if (ColumnsChanged != null) ColumnsChanged();
+                    return;
+                }
+                int h = HitDivider(e.X);
+                Cursor = h >= 0 ? Cursors.VSplit : Cursors.Default;
+                if (h != hot) { hot = h; Invalidate(); }
+            }
+
+            protected override void OnMouseDown(MouseEventArgs e)
+            {
+                base.OnMouseDown(e);
+                if (e.Button != MouseButtons.Left) return;
+                int h = HitDivider(e.X);
+                if (h < 0) return;
+                drag = h;
+                dragStartX = e.X;
+                dragStart = (int[])Cols.Clone();
+                Capture = true;
+            }
+
+            protected override void OnMouseUp(MouseEventArgs e)
+            {
+                base.OnMouseUp(e);
+                if (drag < 0) return;
+                drag = -1;
+                Capture = false;
+                SaveColumns();
+                hot = HitDivider(e.X);
+                if (!ClientRectangle.Contains(e.Location)) hot = -1;
+                Invalidate();
+            }
+
+            protected override void OnMouseDoubleClick(MouseEventArgs e)
+            {
+                base.OnMouseDoubleClick(e);
+                if (HitDivider(e.X) < 0) return;
+                // Doppelklick auf eine Trennlinie: Standardbreiten dieser Ansicht
+                int[] def = Wide ? DefWide : DefNarrow;
+                Array.Copy(def, Cols, def.Length);
+                drag = -1;
+                Capture = false;
+                SaveColumns();
+                Invalidate();
+                if (ColumnsChanged != null) ColumnsChanged();
+            }
+
+            protected override void OnMouseLeave(EventArgs e)
+            {
+                base.OnMouseLeave(e);
+                if (hot >= 0 && drag < 0) { hot = -1; Invalidate(); }
             }
 
             protected override void OnPaint(PaintEventArgs e)
@@ -2683,6 +2861,14 @@ namespace HyperVServerliste
                 Ui.Text(g, Wide ? Lang.T("Arbeitsspeicher", "Memory") : "RAM", f, new Rectangle(xm, 0, ColMem - Theme.S(4), h), t.Muted, t.Card, true);
                 if (Wide) Ui.Text(g, Lang.T("Betriebszeit", "Uptime"), f, new Rectangle(xu, 0, ColUp, h), t.Muted, t.Card, true);
                 using (Pen p = new Pen(t.CardBorder)) g.DrawLine(p, Theme.S(4), h - 1, Width - Theme.S(4), h - 1);
+                // 3.0.2: Trennlinie nur sichtbar, solange die Maus darauf steht oder sie gezogen wird
+                int[] dv = Dividers();
+                for (int i = 0; i < dv.Length; i++)
+                {
+                    if (i != hot && i != drag) continue;
+                    using (Pen p = new Pen(t.Muted, Math.Max(1, Theme.S(2))))
+                        g.DrawLine(p, dv[i], Theme.S(3), dv[i], h - Theme.S(3));
+                }
             }
         }
 
@@ -2691,10 +2877,12 @@ namespace HyperVServerliste
             try { using (Graphics g = CreateGraphics()) Theme.Scale = g.DpiX / 96f; } catch { }
             Theme.InitFonts();
             Theme.Current = Theme.Make(Theme.LoadDark());
+            LoadColumns();
             header = new ColumnHeaderBar();
+            header.ColumnsChanged = delegate { list.Invalidate(); };
 
             Version v = Assembly.GetExecutingAssembly().GetName().Version;
-            Text = ("Hyper-V Serverliste " + v.Major + "." + v.Minor + " " + Program.Edition).TrimEnd();
+            Text = ("Hyper-V Serverliste " + v.Major + "." + v.Minor + (v.Build > 0 ? "." + v.Build : "") + " " + Program.Edition).TrimEnd();
             Font = Theme.UiFont;
             AutoScaleMode = AutoScaleMode.None;
             Wide = Theme.LoadWide();
